@@ -12,8 +12,14 @@
         <h1>3PL Main Fulfillment</h1>
         <div class="login-sub">관리자 로그인</div>
 
-        <c:if test="${not empty loginError}">
-            <div class="alert alert-error"><c:out value="${loginError}"/></div>
+        <c:if test="${param.error != null}">
+            <div class="alert alert-error">아이디 또는 비밀번호가 일치하지 않습니다.</div>
+        </c:if>
+        <c:if test="${param.locked != null}">
+            <div class="alert alert-error">로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.</div>
+        </c:if>
+        <c:if test="${param.logout != null}">
+            <div class="alert alert-info">로그아웃되었습니다.</div>
         </c:if>
 
         <form class="login-form" action="${pageContext.request.contextPath}/api/v1/main-fulfillment/login" method="post">
