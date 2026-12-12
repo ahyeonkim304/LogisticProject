@@ -9,7 +9,7 @@
 
 | 영역 | 기술 |
 |------|------|
-| Backend | Spring Boot 2.5.6, Spring MVC, Spring Data JPA |
+| Backend | Spring Boot 2.7.18, Spring MVC, Spring Data JPA, Spring Security |
 | Java | 17 |
 | DB | Oracle 11/12c (`ojdbc11`) |
 | ORM | Hibernate (Oracle12cDialect) |
@@ -185,13 +185,17 @@ mvnw.cmd spring-boot:run
 - 기본 포트: **8000**
 - 접속: <http://localhost:8000/>
   → 자동으로 `/api/v1/main-fulfillment/showLogin` 으로 이동합니다.
-- 로그인 시 `F_Admin` 테이블에 등록된 ID 를 입력합니다.
-  최초 실행 후 SQL 로 직접 INSERT 가 필요합니다.
+- 관리자 계정은 **환경변수로 최초 1회 생성**됩니다 (비밀번호 12자 이상, DB 에는 BCrypt 해시로 저장).
 
-```sql
-INSERT INTO F_Admin (id, pw) VALUES ('admin', 'admin1234');
-COMMIT;
+```bash
+# Linux / Mac
+ADMIN_INITIAL_ID=admin ADMIN_INITIAL_PASSWORD='12자-이상의-비밀번호' ./mvnw spring-boot:run
+# Windows (PowerShell)
+$env:ADMIN_INITIAL_ID='admin'; $env:ADMIN_INITIAL_PASSWORD='12자-이상의-비밀번호'; .\mvnw.cmd spring-boot:run
 ```
+
+- DB 접속 정보는 환경변수 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 로 바꿀 수 있습니다 (기본값은 로컬 개발용 `ot1/tiger`).
+- 모든 화면은 로그인 후에만 접근할 수 있습니다.
 
 ### 5.3 빌드
 
@@ -202,9 +206,14 @@ java -jar target/main_fulfillment.war
 
 ---
 
-## 6. 알려진 제약 / TODO
+## 6. 인터넷 공개 (무료 · 상시 운영)
 
-- 로그인은 ID 만 검증하고 비밀번호 비교를 수행하지 않습니다 (원본 코드 동일). 실제 운영 시 BCrypt + Spring Security 적용을 권장합니다.
+[DEPLOY.md](DEPLOY.md) 참고 — Oracle Cloud Always Free(VM + Autonomous DB) + Caddy 자동 HTTPS + Docker Compose.
+적용된 보안 조치(로그인 필수, BCrypt, CSRF, XSS 방어, 로그인 잠금, 보안 헤더 등)도 같은 문서에 정리되어 있습니다.
+
+## 7. 알려진 제약 / TODO
+
 - `compareStockAndSafetyStock` 가 다른 컨트롤러를 직접 호출하는 구조 (DAO → Controller 의존성). 정리는 추후 리팩터링 권장.
-- 외부 쇼핑몰 / 제조사 서버 (`localhost:9000`, `localhost:9002`) 가 떠 있어야 WebClient 호출이 정상 동작합니다.
+- 외부 쇼핑몰 / 제조사 서버 (기본 `localhost:9000`, `localhost:9002`, 환경변수 `SHOP_BASE_URL` / `MANUFACTURER_BASE_URL` 로 변경) 가 떠 있어야 WebClient 호출이 정상 동작합니다. 해당 서버가 이 서버로 콜백할 때는 `X-Api-Key` 헤더(`INTEGRATION_API_KEY`)가 필요합니다.
 - 계정 관리 (`/showAccount`) 화면은 백엔드 데이터 조회 API 가 별도 구현되지 않아 빈 목록으로 표시됩니다.
+- 관리자 권한은 단일 등급입니다.

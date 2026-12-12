@@ -52,13 +52,13 @@
                             <c:otherwise>
                                 <c:forEach items="${ins}" var="i">
                                     <tr>
-                                        <td class="center"><input type="checkbox" name="rowCheck" value="${i.id}" /></td>
-                                        <td class="center">${i.id}</td>
+                                        <td class="center"><input type="checkbox" name="rowCheck" value="<c:out value="${i.id}"/>" /></td>
+                                        <td class="center"><c:out value="${i.id}"/></td>
                                         <td><c:out value="${i.product.productCode}" default="-" /></td>
                                         <td><c:out value="${i.product.name}" default="-" /></td>
-                                        <td class="center">${i.inStock}</td>
-                                        <td>${i.inRequest_at}</td>
-                                        <td>${i.inComplete_at}</td>
+                                        <td class="center"><c:out value="${i.inStock}"/></td>
+                                        <td><c:out value="${i.inRequest_at}"/></td>
+                                        <td><c:out value="${i.inComplete_at}"/></td>
                                         <td class="center">
                                             <c:choose>
                                                 <c:when test="${i.inStatus}"><span class="badge badge-success">완료</span></c:when>
@@ -67,14 +67,14 @@
                                         </td>
                                         <td class="center">
                                             <form action="${ctx}/updatePage" method="post" style="display:inline;">
-                                                <input type="hidden" name="id"      value="${i.id}" />
-                                                <input type="hidden" name="inStock" value="${i.inStock}" />
-                                                <input type="hidden" name="inStatus" value="${i.inStatus}" />
+                                                <input type="hidden" name="id"      value="<c:out value="${i.id}"/>" />
+                                                <input type="hidden" name="inStock" value="<c:out value="${i.inStock}"/>" />
+                                                <input type="hidden" name="inStatus" value="<c:out value="${i.inStatus}"/>" />
                                                 <button type="submit" class="btn btn-sm">수정</button>
                                             </form>
                                             <form action="${ctx}/delete" method="post" style="display:inline;"
                                                   onsubmit="return confirm('정말 삭제하시겠습니까?');">
-                                                <input type="hidden" name="id" value="${i.id}" />
+                                                <input type="hidden" name="id" value="<c:out value="${i.id}"/>" />
                                                 <button type="submit" class="btn btn-sm btn-danger">삭제</button>
                                             </form>
                                         </td>

@@ -52,13 +52,13 @@
                             <c:otherwise>
                                 <c:forEach items="${stockList}" var="s">
                                     <tr>
-                                        <td class="center"><input type="checkbox" name="rowCheck" value="${s.id}" /></td>
-                                        <td class="center">${s.id}</td>
-                                        <td>${s.productCode}</td>
-                                        <td>${s.name}</td>
-                                        <td class="center">${s.productStock}</td>
-                                        <td class="center">${s.safetyStock}</td>
-                                        <td class="center">${s.leadTime}</td>
+                                        <td class="center"><input type="checkbox" name="rowCheck" value="<c:out value="${s.id}"/>" /></td>
+                                        <td class="center"><c:out value="${s.id}"/></td>
+                                        <td><c:out value="${s.productCode}"/></td>
+                                        <td><c:out value="${s.name}"/></td>
+                                        <td class="center"><c:out value="${s.productStock}"/></td>
+                                        <td class="center"><c:out value="${s.safetyStock}"/></td>
+                                        <td class="center"><c:out value="${s.leadTime}"/></td>
                                         <td class="center">
                                             <c:choose>
                                                 <c:when test="${s.productStock <= s.safetyStock}">
@@ -70,10 +70,10 @@
                                             </c:choose>
                                         </td>
                                         <td class="center">
-                                            <a href="${ctx}/selectStockDetail?id=${s.id}" class="btn btn-sm">상세</a>
+                                            <a href="${ctx}/selectStockDetail?id=<c:out value="${s.id}"/>" class="btn btn-sm">상세</a>
                                             <form action="${ctx}/deleteStock" method="post" style="display:inline;"
                                                   onsubmit="return confirm('정말 삭제하시겠습니까?');">
-                                                <input type="hidden" name="id" value="${s.id}" />
+                                                <input type="hidden" name="id" value="<c:out value="${s.id}"/>" />
                                                 <button type="submit" class="btn btn-sm btn-danger">삭제</button>
                                             </form>
                                         </td>

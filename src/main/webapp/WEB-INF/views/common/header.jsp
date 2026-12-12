@@ -10,10 +10,10 @@
     </div>
     <div class="user-area">
         <span>관리자 :</span>
-        <span class="user-name">
-            <c:choose>
-                <c:when test="${not empty sessionScope.adminId}">${sessionScope.adminId}</c:when>
-                <c:otherwise>admin</c:otherwise>
-            </c:choose>
-        </span>
-        <a class="logout-link" href="${pageContext.request.contextPath}/api/v1/main-fulfillment/
+        <span class="user-name"><c:out value="${pageContext.request.userPrincipal.name}" default="admin"/></span>
+        <%-- 로그아웃은 CSRF 보호를 위해 POST 로 처리 (csrf.js 가 토큰을 자동 추가) --%>
+        <form action="${pageContext.request.contextPath}/api/v1/main-fulfillment/logout" method="post" style="display:inline;">
+            <button type="submit" class="logout-link" style="background:none;border:0;cursor:pointer;font:inherit;">로그아웃</button>
+        </form>
+    </div>
+</header>

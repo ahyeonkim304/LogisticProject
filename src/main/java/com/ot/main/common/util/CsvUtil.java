@@ -122,6 +122,11 @@ public class CsvUtil {
 	/** 콤마/따옴표/줄바꿈이 들어있는 셀은 따옴표로 감싸고 내부 따옴표는 두 번 이스케이프 */
 	private static String escape(String value) {
 		if (value == null) return "";
+		// CSV(수식) 인젝션 방지: 엑셀이 =,+,-,@ 로 시작하는 셀을 수식으로 실행하지 못하게 앞에 ' 를 붙인다.
+		// (숫자 음수 "-5" 는 그대로 둔다)
+		if (!value.isEmpty() && "=+-@\t\r".indexOf(value.charAt(0)) >= 0 && !value.matches("-?\\d+(\\.\\d+)?")) {
+			value = "'" + value;
+		}
 		boolean needQuote = value.indexOf(DELIM) >= 0
 		                 || value.indexOf('"') >= 0
 		                 || value.indexOf('\n') >= 0

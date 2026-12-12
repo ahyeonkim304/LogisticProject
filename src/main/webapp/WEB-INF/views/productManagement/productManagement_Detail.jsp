@@ -26,27 +26,27 @@
                     <tbody>
                         <tr>
                             <th style="width:160px;">재고 ID</th>
-                            <td>${oneStock.id}</td>
+                            <td><c:out value="${oneStock.id}"/></td>
                         </tr>
                         <tr>
                             <th>상품코드</th>
-                            <td>${oneStock.productCode}</td>
+                            <td><c:out value="${oneStock.productCode}"/></td>
                         </tr>
                         <tr>
                             <th>상품명</th>
-                            <td>${oneStock.name}</td>
+                            <td><c:out value="${oneStock.name}"/></td>
                         </tr>
                         <tr>
                             <th>현재 재고</th>
-                            <td>${oneStock.productStock}</td>
+                            <td><c:out value="${oneStock.productStock}"/></td>
                         </tr>
                         <tr>
                             <th>안전 재고</th>
-                            <td>${oneStock.safetyStock}</td>
+                            <td><c:out value="${oneStock.safetyStock}"/></td>
                         </tr>
                         <tr>
                             <th>리드타임 (일)</th>
-                            <td>${oneStock.leadTime}</td>
+                            <td><c:out value="${oneStock.leadTime}"/></td>
                         </tr>
                     </tbody>
                 </table>
@@ -54,9 +54,11 @@
                 <div class="form-actions">
                     <a href="${ctx}/lookUpStock" class="btn btn-default">목록</a>
                     <button type="button" class="btn btn-primary"
-                            onclick="modifyStock('${oneStock.productCode}', 'in');">입고 처리</button>
+                            data-code="<c:out value='${oneStock.productCode}'/>"
+                            onclick="modifyStock(this.dataset.code, 'in');">입고 처리</button>
                     <button type="button" class="btn btn-warning"
-                            onclick="modifyStock('${oneStock.productCode}', 'out');">출고 처리</button>
+                            data-code="<c:out value='${oneStock.productCode}'/>"
+                            onclick="modifyStock(this.dataset.code, 'out');">출고 처리</button>
                 </div>
             </div>
         </div>

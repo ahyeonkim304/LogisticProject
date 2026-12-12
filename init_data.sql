@@ -4,7 +4,9 @@
 -- ===========================================================
 
 -- 1) 관리자 계정
-INSERT INTO F_Admin (id, pw) VALUES ('admin', 'admin1234');
+--    평문 비밀번호를 INSERT 하지 마세요. 비밀번호는 BCrypt 해시로만 저장되며,
+--    앱이 기동할 때 환경변수 ADMIN_INITIAL_ID / ADMIN_INITIAL_PASSWORD(12자 이상)로 자동 생성합니다.
+--    (README 5.2 / DEPLOY.md 참고)
 
 -- 2) 샘플 상품 (필요 시)
 INSERT INTO F_Product (productcode, name, productstock, safetystock, leadtime, image, create_at, updated_at)
