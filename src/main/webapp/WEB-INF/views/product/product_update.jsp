@@ -24,27 +24,27 @@
                 <form action="${ctx}/update" method="post">
                     <div class="form-row">
                         <label>상품 코드</label>
-                        <input type="text" name="productCode" value="${product.productCode}" readonly />
+                        <input type="text" name="productCode" value="<c:out value="${product.productCode}"/>" readonly />
                     </div>
                     <div class="form-row">
                         <label for="name">상품명 *</label>
-                        <input type="text" id="name" name="name" value="${product.name}" required />
+                        <input type="text" id="name" name="name" value="<c:out value="${product.name}"/>" required />
                     </div>
                     <div class="form-row">
                         <label for="productStock">현재 재고 *</label>
-                        <input type="number" id="productStock" name="productStock" value="${product.productStock}" min="0" required />
+                        <input type="number" id="productStock" name="productStock" value="<c:out value="${product.productStock}"/>" min="0" required />
                     </div>
                     <div class="form-row">
                         <label for="safetyStock">안전 재고 *</label>
-                        <input type="number" id="safetyStock" name="safetyStock" value="${product.safetyStock}" min="0" required />
+                        <input type="number" id="safetyStock" name="safetyStock" value="<c:out value="${product.safetyStock}"/>" min="0" required />
                     </div>
                     <div class="form-row">
                         <label for="leadTime">리드타임(일)</label>
-                        <input type="number" id="leadTime" name="leadTime" value="${product.leadTime}" min="0" />
+                        <input type="number" id="leadTime" name="leadTime" value="<c:out value="${product.leadTime}"/>" min="0" />
                     </div>
                     <div class="form-row">
                         <label for="image">이미지 경로 *</label>
-                        <input type="text" id="image" name="image" value="${product.image}" required />
+                        <input type="text" id="image" name="image" value="<c:out value="${product.image}"/>" required />
                     </div>
                     <div class="form-actions">
                         <a href="${ctx}/selectAll" class="btn btn-default">취소</a>

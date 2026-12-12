@@ -38,7 +38,7 @@
                             <c:otherwise>
                                 <c:forEach items="${accountList}" var="a">
                                     <tr>
-                                        <td>${a.id}</td>
+                                        <td><c:out value="${a.id}"/></td>
                                         <td>****</td>
                                         <td class="center">
                                             <button class="btn btn-sm">수정</button>

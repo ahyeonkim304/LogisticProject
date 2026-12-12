@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import com.ot.main.security.SecurityProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,10 +30,12 @@ import com.ot.main.productmanagement.service.ProductManagementService;
 public class ProductManagementServiceImpl implements ProductManagementService {
 
 	private final ProductManagementDAO productManagementDAO;
+	private final SecurityProperties props;
 
 	@Autowired
-	public ProductManagementServiceImpl(ProductManagementDAO productManagementDAO) {
+	public ProductManagementServiceImpl(ProductManagementDAO productManagementDAO, SecurityProperties props) {
 		this.productManagementDAO = productManagementDAO;
+		this.props = props;
 	}
 
 	// ============================================================
@@ -162,8 +165,9 @@ public class ProductManagementServiceImpl implements ProductManagementService {
 	@Override
 	public ResponseEntity<MainToShopDTO> mainToShop(MainToShopDTO mainToShopDTO) {
 		WebClient webClient = WebClient.builder()
-				.baseUrl("http://localhost:9000")
+				.baseUrl(props.getIntegration().getShopBaseUrl())
 				.defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+				.defaultHeader("X-Api-Key", props.getSecurity().getIntegrationApiKey())
 				.build();
 
 		return webClient.post()

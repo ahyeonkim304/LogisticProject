@@ -37,15 +37,15 @@
             <div class="dashboard-grid">
                 <div class="metric-card">
                     <div class="metric-label">전체 배송 건수</div>
-                    <div class="metric-value">${totalDelivery}</div>
+                    <div class="metric-value"><c:out value="${totalDelivery}"/></div>
                 </div>
                 <div class="metric-card warn">
                     <div class="metric-label">배송 준비중</div>
-                    <div class="metric-value">${readyCnt}</div>
+                    <div class="metric-value"><c:out value="${readyCnt}"/></div>
                 </div>
                 <div class="metric-card success">
                     <div class="metric-label">배송 시작</div>
-                    <div class="metric-value">${startCnt}</div>
+                    <div class="metric-value"><c:out value="${startCnt}"/></div>
                 </div>
             </div>
 
@@ -73,22 +73,22 @@
                             <c:otherwise>
                                 <c:forEach items="${deliveryList}" var="d">
                                     <tr>
-                                        <td>${d.trackingNumber}</td>
-                                        <td>${d.userName}</td>
-                                        <td>${d.hp1}-${d.hp2}-${d.hp3}</td>
-                                        <td>${d.productName}</td>
-                                        <td class="center">${d.stockCount}</td>
+                                        <td><c:out value="${d.trackingNumber}"/></td>
+                                        <td><c:out value="${d.userName}"/></td>
+                                        <td><c:out value="${d.hp1}"/>-<c:out value="${d.hp2}"/>-<c:out value="${d.hp3}"/></td>
+                                        <td><c:out value="${d.productName}"/></td>
+                                        <td class="center"><c:out value="${d.stockCount}"/></td>
                                         <td class="center">
                                             <c:choose>
                                                 <c:when test="${d.statusDelivery eq '배송시작'}">
-                                                    <span class="badge badge-success">${d.statusDelivery}</span>
+                                                    <span class="badge badge-success"><c:out value="${d.statusDelivery}"/></span>
                                                 </c:when>
                                                 <c:otherwise>
-                                                    <span class="badge badge-warning">${d.statusDelivery}</span>
+                                                    <span class="badge badge-warning"><c:out value="${d.statusDelivery}"/></span>
                                                 </c:otherwise>
                                             </c:choose>
                                         </td>
-                                        <td>${d.productCode}</td>
+                                        <td><c:out value="${d.productCode}"/></td>
                                     </tr>
                                 </c:forEach>
                             </c:otherwise>

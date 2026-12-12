@@ -1,6 +1,6 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ taglib prefix="c"   uri="http://java.sun.com/jsp/jstl/core" %>
-<%@ taglib prefix="fmt" uri="http://java.sun.com/jsp/jstl/fmt" %>
+<%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -76,32 +76,32 @@
                             <c:otherwise>
                                 <c:forEach items="${products}" var="p">
                                     <tr>
-                                        <td class="center"><input type="checkbox" name="rowCheck" value="${p.productCode}" /></td>
-                                        <td>${p.productCode}</td>
-                                        <td>${p.name}</td>
-                                        <td class="center">${p.productStock}</td>
-                                        <td class="center">${p.safetyStock}</td>
-                                        <td class="center">${p.leadTime}</td>
-                                        <td>${p.image}</td>
+                                        <td class="center"><input type="checkbox" name="rowCheck" value="<c:out value="${p.productCode}"/>" /></td>
+                                        <td><c:out value="${p.productCode}"/></td>
+                                        <td><c:out value="${p.name}"/></td>
+                                        <td class="center"><c:out value="${p.productStock}"/></td>
+                                        <td class="center"><c:out value="${p.safetyStock}"/></td>
+                                        <td class="center"><c:out value="${p.leadTime}"/></td>
+                                        <td><c:out value="${p.image}"/></td>
                                         <td>
                                             <c:if test="${not empty p.create_at}">
-                                                <fmt:formatDate value="${p.create_at}" pattern="yyyy-MM-dd HH:mm" />
+                                                <c:out value="${fn:replace(fn:substring(p.create_at, 0, 16), 'T', ' ')}"/>
                                             </c:if>
                                             <c:if test="${empty p.create_at}">-</c:if>
                                         </td>
                                         <td class="center">
                                             <form action="${ctx}/updatePage" method="post" style="display:inline;">
-                                                <input type="hidden" name="productCode" value="${p.productCode}" />
-                                                <input type="hidden" name="name"        value="${p.name}" />
-                                                <input type="hidden" name="image"       value="${p.image}" />
-                                                <input type="hidden" name="productStock" value="${p.productStock}" />
-                                                <input type="hidden" name="safetyStock" value="${p.safetyStock}" />
-                                                <input type="hidden" name="leadTime"    value="${p.leadTime}" />
+                                                <input type="hidden" name="productCode" value="<c:out value="${p.productCode}"/>" />
+                                                <input type="hidden" name="name"        value="<c:out value="${p.name}"/>" />
+                                                <input type="hidden" name="image"       value="<c:out value="${p.image}"/>" />
+                                                <input type="hidden" name="productStock" value="<c:out value="${p.productStock}"/>" />
+                                                <input type="hidden" name="safetyStock" value="<c:out value="${p.safetyStock}"/>" />
+                                                <input type="hidden" name="leadTime"    value="<c:out value="${p.leadTime}"/>" />
                                                 <button type="submit" class="btn btn-sm">수정</button>
                                             </form>
                                             <form action="${ctx}/delete" method="post" style="display:inline;"
                                                   onsubmit="return confirm('정말 삭제하시겠습니까?');">
-                                                <input type="hidden" name="productCode" value="${p.productCode}" />
+                                                <input type="hidden" name="productCode" value="<c:out value="${p.productCode}"/>" />
                                                 <button type="submit" class="btn btn-sm btn-danger">삭제</button>
                                             </form>
                                         </td>
@@ -235,16 +235,18 @@ function renderRows(list) {
         tbody.append('<tr><td colspan="9" class="table-empty">검색 결과가 없습니다.</td></tr>');
         return;
     }
+    // 서버 응답 값을 HTML 로 그대로 넣으면 XSS 가 되므로 반드시 이스케이프한다.
+    var esc = function(v){ return $('<div>').text(v == null ? '' : String(v)).html().replace(/"/g, '&quot;'); };
     list.forEach(function(p){
         var row = '<tr>'
-                + '<td class="center"><input type="checkbox" name="rowCheck" value="'+(p.productCode||'')+'" /></td>'
-                + '<td>'+(p.productCode||'')+'</td>'
-                + '<td>'+(p.name||'')+'</td>'
-                + '<td class="center">'+(p.productStock!=null?p.productStock:'-')+'</td>'
-                + '<td class="center">'+(p.safetyStock!=null?p.safetyStock:'-')+'</td>'
-                + '<td class="center">'+(p.leadTime!=null?p.leadTime:'-')+'</td>'
-                + '<td>'+(p.image||'')+'</td>'
-                + '<td>'+(p.create_at?p.create_at:'-')+'</td>'
+                + '<td class="center"><input type="checkbox" name="rowCheck" value="'+esc(p.productCode)+'" /></td>'
+                + '<td>'+esc(p.productCode)+'</td>'
+                + '<td>'+esc(p.name)+'</td>'
+                + '<td class="center">'+(p.productStock!=null?esc(p.productStock):'-')+'</td>'
+                + '<td class="center">'+(p.safetyStock!=null?esc(p.safetyStock):'-')+'</td>'
+                + '<td class="center">'+(p.leadTime!=null?esc(p.leadTime):'-')+'</td>'
+                + '<td>'+esc(p.image)+'</td>'
+                + '<td>'+(p.create_at?esc(p.create_at):'-')+'</td>'
                 + '<td class="center">-</td>'
                 + '</tr>';
         tbody.append(row);

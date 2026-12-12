@@ -53,29 +53,30 @@
                             <c:otherwise>
                                 <c:forEach items="${deliveryList}" var="d">
                                     <tr>
-                                        <td class="center"><input type="checkbox" name="rowCheck" value="${d.id}" /></td>
-                                        <td class="center">${d.id}</td>
-                                        <td>${d.trackingNumber}</td>
-                                        <td>${d.userName}</td>
-                                        <td>${d.hp1}-${d.hp2}-${d.hp3}</td>
-                                        <td>${d.address}</td>
-                                        <td>${d.zipcode}</td>
-                                        <td>${d.productCode}</td>
-                                        <td>${d.productName}</td>
-                                        <td class="center">${d.stockCount}</td>
+                                        <td class="center"><input type="checkbox" name="rowCheck" value="<c:out value="${d.id}"/>" /></td>
+                                        <td class="center"><c:out value="${d.id}"/></td>
+                                        <td><c:out value="${d.trackingNumber}"/></td>
+                                        <td><c:out value="${d.userName}"/></td>
+                                        <td><c:out value="${d.hp1}"/>-<c:out value="${d.hp2}"/>-<c:out value="${d.hp3}"/></td>
+                                        <td><c:out value="${d.address}"/></td>
+                                        <td><c:out value="${d.zipcode}"/></td>
+                                        <td><c:out value="${d.productCode}"/></td>
+                                        <td><c:out value="${d.productName}"/></td>
+                                        <td class="center"><c:out value="${d.stockCount}"/></td>
                                         <td class="center">
                                             <c:choose>
                                                 <c:when test="${d.statusDelivery eq '배송시작'}">
-                                                    <span class="badge badge-success">${d.statusDelivery}</span>
+                                                    <span class="badge badge-success"><c:out value="${d.statusDelivery}"/></span>
                                                 </c:when>
                                                 <c:otherwise>
-                                                    <span class="badge badge-warning">${d.statusDelivery}</span>
+                                                    <span class="badge badge-warning"><c:out value="${d.statusDelivery}"/></span>
                                                 </c:otherwise>
                                             </c:choose>
                                         </td>
                                         <td class="center">
                                             <button type="button" class="btn btn-sm btn-success"
-                                                onclick="changeStatus(${d.id}, '${d.productCode}');">배송 시작</button>
+                                                data-id="<c:out value='${d.id}'/>" data-code="<c:out value='${d.productCode}'/>"
+                                                onclick="changeStatus(this.dataset.id, this.dataset.code);">배송 시작</button>
                                         </td>
                                     </tr>
                                 </c:forEach>

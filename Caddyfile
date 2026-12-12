@@ -1,0 +1,21 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# CSV 업로드 등 요청 본문 크기 제한 (앱 설정과 동일하게 2MB + 여유)
+	request_body {
+		max_size 3MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	# X-Forwarded-For / -Proto 는 Caddy 가 자동으로 붙인다 (앱: server.forward-headers-strategy=native)
+	reverse_proxy app:8000
+}

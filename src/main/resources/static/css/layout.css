@@ -221,3 +221,19 @@
 .metric-card.warn { border-left-color: #e0a800; }
 .metric-card.danger { border-left-color: #c0392b; }
 .metric-card.success { border-left-color: #2e8b57; }
+
+/* common.css 의 `.app-main > header { display:block }` 가 헤더 flex 레이아웃을 덮어쓰던 문제 보정 */
+.app-main > header.app-header {
+    display: flex;
+}
+.app-header .user-area form {
+    margin: 0;
+}
+.app-header .user-area .logout-link {
+    background: none;
+    border: 0;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    padding: 0;
+}

@@ -22,15 +22,15 @@
 
             <div class="card">
                 <form action="${ctx}/update" method="post">
-                    <input type="hidden" name="id" value="${in.id}" />
+                    <input type="hidden" name="id" value="<c:out value="${in.id}"/>" />
 
                     <div class="form-row">
                         <label>입고 ID</label>
-                        <input type="text" value="${in.id}" readonly />
+                        <input type="text" value="<c:out value="${in.id}"/>" readonly />
                     </div>
                     <div class="form-row">
                         <label for="inStock">입고 수량 *</label>
-                        <input type="number" id="inStock" name="inStock" value="${in.inStock}" min="1" required />
+                        <input type="number" id="inStock" name="inStock" value="<c:out value="${in.inStock}"/>" min="1" required />
                     </div>
                     <div class="form-row">
                         <label for="inStatus">입고 상태</label>

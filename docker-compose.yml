@@ -1,0 +1,56 @@
+# 상시 운영용 구성: Caddy(자동 HTTPS) → 앱(Spring Boot). DB 는 Oracle Autonomous Database(외부).
+# 사용법은 DEPLOY.md 참고.  실행:  docker compose up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env                       # 비밀값은 .env 에만 (git 에 올리지 않음)
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+    expose:
+      - "8000"                           # 호스트에 포트를 공개하지 않음 (Caddy 만 접근)
+    read_only: true                      # 컨테이너 파일시스템 읽기 전용
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: ${APP_MEM_LIMIT:-1g}
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8000 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN 을 .env 에 설정하세요}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL 을 .env 에 설정하세요}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data                 # 발급된 인증서 보관
+      - caddy_config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  caddy_data:
+  caddy_config:

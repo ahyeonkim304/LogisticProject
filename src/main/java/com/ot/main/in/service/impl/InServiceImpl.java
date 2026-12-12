@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import com.ot.main.security.SecurityProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -30,10 +31,12 @@ import com.ot.main.in.service.InService;
 public class InServiceImpl implements InService {
 
 	private final InDAO inDAO;
+	private final SecurityProperties props;
 
 	@Autowired
-	public InServiceImpl(InDAO inDAO) {
+	public InServiceImpl(InDAO inDAO, SecurityProperties props) {
 		this.inDAO = inDAO;
+		this.props = props;
 	}
 
 	// ============================================================
@@ -154,8 +157,9 @@ public class InServiceImpl implements InService {
 	@Override
 	public ResponseEntity<MainToManufacturerDto> mainToManufacturer(String out_productcode, String out_pname, Integer out_stock) {
 		WebClient webClient = WebClient.builder()
-				.baseUrl("http://localhost:9002")
+				.baseUrl(props.getIntegration().getManufacturerBaseUrl())
 				.defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+				.defaultHeader("X-Api-Key", props.getSecurity().getIntegrationApiKey())
 				.build();
 
 		MainToManufacturerDto dto = new MainToManufacturerDto();

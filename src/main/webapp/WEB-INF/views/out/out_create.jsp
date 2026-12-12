@@ -24,7 +24,7 @@
                 <form action="${ctx}/create" method="post">
                     <div class="form-row">
                         <label for="productCode">상품 코드 *</label>
-                        <input type="text" id="productCode" name="productCode" value="${productCode}" required />
+                        <input type="text" id="productCode" name="productCode" value="<c:out value="${productCode}"/>" required />
                     </div>
                     <div class="form-row">
                         <label for="outStock">출고 수량 *</label>
