@@ -34,6 +34,7 @@ public class DataMartService {
             LocalDate end = to == null || to.isAfter(last) ? last : to;
             LocalDate start = from != null ? from : end.minusDays(DEFAULT_DAYS - 1);
             if (start.isBefore(first)) start = first;
+            if (start.isAfter(end)) start = end;   // 아직 집계하지 않은 날짜를 고르면 마지막 집계일을 보여준다
             if (ChronoUnit.DAYS.between(start, end) >= MAX_DAYS) throw new IllegalArgumentException("기간은 최대 " + MAX_DAYS + "일까지 조회할 수 있습니다.");
 
             result.put("firstDate", first.toString());

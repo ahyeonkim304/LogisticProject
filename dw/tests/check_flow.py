@@ -321,6 +321,8 @@ with sync_playwright() as p:
     got.value.save_as(OUT / "range.pdf")
     assert (OUT / "range.pdf").read_bytes()[:4] == b"%PDF"
     assert admin.api("GET", "/datamart?from=2026-12-31&to=2026-12-01")[0] == 400
+    future = admin.api("GET", "/datamart?from=2099-01-01&to=2099-01-01")[1]
+    assert future["from"] == future["to"] == str(yesterday), (future["from"], future["to"])
 
     # 나머지 화면도 오류 없이 열리는지, 로그아웃과 비밀번호 변경이 되는지 확인한다
     for path in ["/", "/admin/accounts", "/locations", "/location-inventory", "/products", "/inventory", "/inventory/history", "/receiving", "/orders", "/inbound", "/outbound", "/pallets"]:
