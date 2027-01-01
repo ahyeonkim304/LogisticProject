@@ -3,6 +3,9 @@ name: 재고 데이터마트 일 배치
 on:
   schedule:
     - cron: "17 20 * * *"   # 매일 한국 시간 05:17
+  push:                      # 공개 페이지를 고치면 바로 다시 올린다
+    branches: [master]
+    paths: ["dw/report.*", ".github/workflows/daily-dw.yml"]
   workflow_dispatch:         # Actions 화면에서 직접 실행
     inputs:
       refresh:

@@ -44,7 +44,7 @@ public class DataMartController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @SessionAttribute("user") SessionUser user) {
         Long scope = user.scope(accountId);
-        Map<String, Object> data = dataMartService.getSummary(scope, false, from, to);
+        Map<String, Object> data = dataMartService.getReport(scope, from, to);
         if (data.get("baseDate") == null) throw new IllegalStateException("아직 만들어진 데이터가 없습니다.");
         String owner = dataMartService.getOwnerName(scope);
         String period = data.get("from").equals(data.get("to")) ? "" + data.get("to") : data.get("from") + "_" + data.get("to");

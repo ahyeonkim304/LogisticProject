@@ -108,3 +108,30 @@ def test_public_page_has_only_virtual_owner(db):
     etl.main(TODAY, [])
     page = report.build(db)
     assert "두부 300g" in page and "웹 상품" not in page and "다른 화주" not in page
+
+
+def test_public_page_shows_chosen_date(db, tmp_path):
+    import report
+    from playwright.sync_api import sync_playwright
+    etl.main(TODAY, [])
+    first, last = TODAY - timedelta(days=30), TODAY - timedelta(days=1)
+    chosen = TODAY - timedelta(days=5)
+    total = db.execute("SELECT sum(closing_qty) FROM dw.fact_inventory_daily JOIN dw.dim_product p USING (product_id) "
+                       "WHERE base_date = %s AND p.owner_code = 'dw_demo'", (chosen,)).fetchone()[0]
+    page = tmp_path / "index.html"
+    page.write_text(report.build(db), encoding="utf-8")
+    with sync_playwright() as p:
+        pg = p.chromium.launch().new_page()
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(page.as_uri())
+        assert pg.input_value("#date") == str(last) and pg.is_disabled("#next")
+        pg.click("#prev")
+        assert f"{last - timedelta(days=1)} 마감 재고" in pg.inner_text("#result")
+        pg.fill("#date", str(chosen))
+        pg.wait_for_function(f"document.title.endsWith('{chosen}')")
+        assert f"{total:,}" in pg.locator(".tile").first.inner_text()
+        assert pg.locator("#result table").first.locator("tbody tr").count() == 10
+        pg.goto(page.as_uri() + "#2000-01-01")
+        pg.wait_for_function(f"document.title.endsWith('{first}')")
+        assert pg.is_disabled("#prev") and not errors

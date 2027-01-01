@@ -12,6 +12,7 @@ import openpyxl
 import zxingcpp
 from PIL import Image
 from playwright.sync_api import sync_playwright
+from pypdf import PdfReader
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import etl  # noqa: E402
@@ -367,6 +368,9 @@ with sync_playwright() as p:
         one.pg.click("#pdf")
     assert got.value.suggested_filename == f"재고 데이터마트_한빛식품_{yesterday}.pdf", got.value.suggested_filename
     got.value.save_as(OUT / "day.pdf")
+    pdf = re.sub(r"\s+", " ", " ".join(page.extract_text() for page in PdfReader(OUT / "day.pdf").pages))
+    for word in ("한빛식품", "평균 출고", "날짜별 입고와 출고", "재고가 맞지 않은 상품", "실행 기록", "성공"):
+        assert word in pdf, f"PDF에 '{word}'가 없다"
     admin.go("/datamart")
     assert "새봄푸드" in admin.pg.inner_text("#owner")
     admin.shot("12_데이터마트_관리자")

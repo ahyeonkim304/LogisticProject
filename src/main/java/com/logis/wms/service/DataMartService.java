@@ -54,6 +54,15 @@ public class DataMartService {
         }
     }
 
+    // PDF에 넣을 내용. 하루만 골라도 그날까지 30일의 입출고 그래프를 함께 보여준다.
+    public Map<String, Object> getReport(Long accountId, LocalDate from, LocalDate to) {
+        Map<String, Object> data = getSummary(accountId, false, from, to);
+        if (data.get("baseDate") == null) return data;
+        LocalDate end = LocalDate.parse((String) data.get("to"));
+        data.put("trend", data.get("from").equals(data.get("to")) ? getFlow(accountId, end.minusDays(DEFAULT_DAYS - 1), end) : data.get("flow"));
+        return data;
+    }
+
     public String getOwnerName(Long accountId) {
         if (accountId == null) return "전체 화주";
         List<String> names = jdbc.queryForList("SELECT owner_name FROM dw.dim_product WHERE account_id = ? LIMIT 1", String.class, accountId);

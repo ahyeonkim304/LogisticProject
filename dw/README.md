@@ -10,7 +10,7 @@
   → Data Mart mart_stock_status                 남은 일수, 부족·주의 판단
   → 검증      dq_stock_mismatch                 이력으로 계산한 재고 ≠ 실제 재고
   → 웹 메뉴    재고 데이터마트 (관리자는 전체, 일반 계정은 자기 데이터)
-  → 공개 페이지 GitHub Pages (가상 화주만)
+  → 공개 페이지 GitHub Pages (가상 화주만, 최근 90일 중 날짜 선택)
 ```
 
 매일 05:17(한국 시간)에 GitHub Actions가 실행합니다. 실행이 조금 늦어질 수 있습니다.
@@ -62,6 +62,8 @@ pytest dw/tests                       # 로컬 시험용 DB에서만 실행
 `/datamart` 메뉴에서 기간별·일별로 조회하고 PDF로 내려받는다. 화주는 자기 상품만, 관리자는 전체 또는 화주별로 본다.
 
 - `GET /api/datamart?from=2026-12-01&to=2026-12-31` (하루치는 from과 to를 같게)
-- `GET /api/datamart/pdf` (조건 같음)
+- `GET /api/datamart/pdf` (조건 같음. 하루만 골라도 그날까지 30일의 입출고 그래프가 들어간다)
+
+공개 페이지도 날짜를 골라 `PDF로 저장`할 수 있다. 날짜별 결과를 페이지 안에 함께 담아 서버 없이 동작한다.
 
 화주 계정 생성부터 데이터마트까지 전체 흐름은 `dw/tests/check_flow.py`가 실제 화면을 눌러 확인한다.
