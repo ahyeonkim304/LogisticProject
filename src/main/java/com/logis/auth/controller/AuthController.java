@@ -1,5 +1,8 @@
 package com.logis.auth.controller;
 
+import org.springframework.web.bind.annotation.SessionAttribute;
+import javax.servlet.http.HttpServletRequest;
+import java.util.Map;
 import com.logis.auth.dto.LoginDto;
 import com.logis.auth.dto.RegisterDto;
 import com.logis.auth.dto.SessionUser;
@@ -35,9 +38,11 @@ public class AuthController {
 
     // 로그인 처리 후 세션에 사용자 정보를 저장한다
     @PostMapping("/login")
-    public ResponseEntity<?> login(@Valid @RequestBody LoginDto dto, HttpSession session) {
+    public ResponseEntity<?> login(@Valid @RequestBody LoginDto dto, HttpServletRequest request) {
         try {
             SessionUser user = accountService.login(dto.getUsername(), dto.getPassword());
+            HttpSession session = request.getSession();
+            request.changeSessionId();
             session.setAttribute("user", user);
             session.setMaxInactiveInterval(60 * 60);
             return ResponseEntity.ok(UserResponse.from(user));
@@ -51,6 +56,15 @@ public class AuthController {
     public ResponseEntity<MessageResponse> logout(HttpSession session) {
         session.invalidate();
         return ResponseEntity.ok(MessageResponse.of("로그아웃되었습니다."));
+    }
+
+    // 본인 비밀번호를 바꾼다
+    @PostMapping("/password")
+    public ResponseEntity<MessageResponse> changePassword(@RequestBody Map<String, String> body,
+                                                          @SessionAttribute("user") SessionUser user, HttpSession session) {
+        accountService.changePassword(user.getId(), body.get("current"), body.get("next"));
+        session.setAttribute("user", new SessionUser(user.getId(), user.getUsername(), user.getRole(), user.getCompanyName(), false));
+        return ResponseEntity.ok(MessageResponse.of("비밀번호가 변경되었습니다."));
     }
 
     // 신규 회원가입을 처리한다 (가입 후 PENDING 상태로 관리자 승인 대기)

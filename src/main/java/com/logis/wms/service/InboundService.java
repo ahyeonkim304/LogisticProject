@@ -2,180 +2,96 @@ package com.logis.wms.service;
 
 import com.logis.wms.dto.inbound.ScanRequestDto;
 import com.logis.wms.dto.order.OrderResponseDto;
-import com.logis.wms.dto.pallet.PalletResponseDto;
 import com.logis.wms.entity.Order;
 import com.logis.wms.entity.OrderItem;
 import com.logis.wms.entity.OrderMeasurement;
-import com.logis.wms.entity.Pallet;
-import com.logis.wms.entity.PalletOrder;
 import com.logis.wms.enums.OrderStatus;
-import com.logis.wms.enums.PalletStatus;
-import com.logis.wms.repository.InventoryRepository;
 import com.logis.wms.repository.OrderMeasurementRepository;
-import com.logis.wms.repository.OrderRepository;
-import com.logis.wms.repository.PalletOrderRepository;
-import com.logis.wms.repository.PalletRepository;
-import java.util.List;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/** 주문 입고 처리: 주문 내용과 재고를 확인해 출고할 수 있는 상태로 넘긴다. 재고 수량은 바꾸지 않는다. */
 @Service
 @RequiredArgsConstructor
 @Transactional
 public class InboundService {
 
     private final OrderService orderService;
-    private final OrderRepository orderRepository;
-    private final InventoryRepository inventoryRepository;
-    private final PalletRepository palletRepository;
-    private final PalletOrderRepository palletOrderRepository;
+    private final ProductService productService;
+    private final PalletService palletService;
     private final OrderMeasurementRepository orderMeasurementRepository;
 
-    // INBOUND_PENDING 주문의 재고를 검증하고 INBOUND_COMPLETED로 전환한다
-    public OrderResponseDto completeInbound(Long orderId) {
-        Order order = orderService.findActiveOrder(orderId);
-        assertStatus(order, OrderStatus.INBOUND_PENDING, "입고 완료는 입고 대기(INBOUND_PENDING) 상태에서만 가능합니다.");
-        validateStock(order);
-        order.setStatus(OrderStatus.INBOUND_COMPLETED);
-        return OrderResponseDto.from(orderRepository.save(order));
-    }
-
-    // 입고 주문을 INBOUND_HOLD 상태로 전환하고 보류 사유를 저장한다
-    public OrderResponseDto holdInbound(Long orderId, String reason) {
-        Order order = orderService.findActiveOrder(orderId);
-        assertStatus(order, OrderStatus.INBOUND_PENDING, "입고 보류는 입고 대기(INBOUND_PENDING) 상태에서만 가능합니다.");
-        order.setHoldReason(reason);
-        order.setStatus(OrderStatus.INBOUND_HOLD);
-        return OrderResponseDto.from(orderRepository.save(order));
-    }
-
-    // INBOUND_HOLD 상태의 주문을 INBOUND_PENDING으로 복원한다
-    public OrderResponseDto resumeInbound(Long orderId) {
-        Order order = orderService.findActiveOrder(orderId);
-        assertStatus(order, OrderStatus.INBOUND_HOLD, "입고 보류 해제는 입고 보류(INBOUND_HOLD) 상태에서만 가능합니다.");
+    public OrderResponseDto startInbound(Long orderId, Long ownerId) {
+        Order order = find(orderId, ownerId, OrderStatus.ORDER_CREATED, "주문 생성 상태에서만 접수할 수 있습니다.");
         order.setStatus(OrderStatus.INBOUND_PENDING);
-        order.setHoldReason(null);
-        return OrderResponseDto.from(orderRepository.save(order));
-    }
-
-    // 스캔 시 치수·중량을 기록하고 입고 완료 처리한다; 팔레트 지정 시 즉시 출고 대기로 전환
-    public OrderResponseDto scanWithMeasurement(Long orderId, ScanRequestDto dto) {
-        Double width = dto.getWidth();
-        Double depth = dto.getDepth();
-        Double height = dto.getHeight();
-        Double actualWeight = dto.getWeight();
-        Integer volumeDivisor = dto.getVolumeDivisor();
-        Long palletId = dto.getPalletId();
-
-        Order order = orderRepository.findById(orderId)
-                .filter(o -> Boolean.FALSE.equals(o.getDeleted()))
-                .orElseThrow(() -> new IllegalArgumentException("주문을 찾을 수 없습니다: " + orderId));
-
-        if (order.getStatus() != OrderStatus.INBOUND_PENDING
-                && order.getStatus() != OrderStatus.ORDER_CREATED)
-            throw new IllegalStateException(
-                    "이미 처리된 주문입니다. (현재 상태: " + order.getStatus().getLabel() + ")");
-
-        validateStock(order);
-
-        if (hasAnyMeasurement(width, depth, height, actualWeight)) {
-            OrderMeasurement m = new OrderMeasurement();
-            m.setOrder(order);
-            m.setWidth(width);
-            m.setDepth(depth);
-            m.setHeight(height);
-            m.setActualWeight(actualWeight);
-            m.setVolumeDivisor(volumeDivisor);
-            m.calcVolumeWeight();
-            orderMeasurementRepository.save(m);
-        }
-
-        if (palletId != null) {
-            Pallet pallet = palletRepository.findById(palletId)
-                    .orElseThrow(() -> new IllegalArgumentException("팔레트를 찾을 수 없습니다: " + palletId));
-            if (pallet.getStatus() == PalletStatus.SHIPPED)
-                throw new IllegalStateException("이미 출하된 팔레트입니다.");
-            PalletOrder po = new PalletOrder();
-            po.setPallet(pallet);
-            po.setOrder(order);
-            palletOrderRepository.save(po);
-        }
-
-        order.setStatus(OrderStatus.INBOUND_COMPLETED);
-        orderRepository.save(order);
-
-        if (palletId != null) {
-            order.setStatus(OrderStatus.OUTBOUND_PENDING);
-            orderRepository.save(order);
-        }
-
         return OrderResponseDto.from(order);
     }
 
-    // ORDER_CREATED 주문을 INBOUND_PENDING으로 전환하여 입고를 시작한다
-    public OrderResponseDto startInbound(Long orderId) {
-        Order order = orderService.findActiveOrder(orderId);
-        if (order.getStatus() != OrderStatus.ORDER_CREATED)
-            throw new IllegalStateException("입고 시작은 ORDER_CREATED 상태에서만 가능합니다.");
+    public OrderResponseDto completeInbound(Long orderId, Long ownerId) {
+        Order order = find(orderId, ownerId, OrderStatus.INBOUND_PENDING, "입고 대기 상태에서만 완료할 수 있습니다.");
+        validate(order);
+        order.setStatus(OrderStatus.INBOUND_COMPLETED);
+        return OrderResponseDto.from(order);
+    }
+
+    // 바코드가 주문과 맞는지 확인하고 크기·무게를 기록한 뒤 입고 완료한다. 팔레트를 고르면 바로 담는다.
+    public OrderResponseDto scan(Long orderId, ScanRequestDto dto, Long ownerId) {
+        Order order = find(orderId, ownerId, OrderStatus.INBOUND_PENDING, "입고 대기 상태에서만 스캔할 수 있습니다.");
+        validate(order);
+        String code = dto.getBarcode() == null ? "" : dto.getBarcode().trim();
+        boolean single = order.getItems().size() == 1;
+        boolean match = code.equalsIgnoreCase(order.getOrderNo())
+                || (single && code.equalsIgnoreCase(order.getItems().get(0).getProduct().getSku()));
+        if (!match) throw new IllegalArgumentException(single
+                ? "바코드가 주문과 다릅니다. 주문번호나 SKU를 확인해 주세요." : "상품이 여러 개인 주문은 주문번호를 스캔해 주세요.");
+        if (positive(dto.getWidth()) || positive(dto.getDepth()) || positive(dto.getHeight()) || positive(dto.getWeight())) {
+            OrderMeasurement m = orderMeasurementRepository.findByOrderId(orderId).orElseGet(OrderMeasurement::new);
+            m.setOrder(order);
+            m.setWidth(dto.getWidth());
+            m.setDepth(dto.getDepth());
+            m.setHeight(dto.getHeight());
+            m.setActualWeight(dto.getWeight());
+            orderMeasurementRepository.save(m);
+        }
+        order.setStatus(OrderStatus.INBOUND_COMPLETED);
+        if (dto.getPalletId() != null) palletService.addOrder(dto.getPalletId(), orderId, ownerId);
+        return OrderResponseDto.from(order);
+    }
+
+    public OrderResponseDto holdInbound(Long orderId, String reason, Long ownerId) {
+        Order order = find(orderId, ownerId, OrderStatus.INBOUND_PENDING, "입고 대기 상태에서만 보류할 수 있습니다.");
+        order.setHoldReason(reason);
+        order.setStatus(OrderStatus.INBOUND_HOLD);
+        return OrderResponseDto.from(order);
+    }
+
+    public OrderResponseDto resumeInbound(Long orderId, Long ownerId) {
+        Order order = find(orderId, ownerId, OrderStatus.INBOUND_HOLD, "입고 보류 상태가 아닙니다.");
         order.setStatus(OrderStatus.INBOUND_PENDING);
-        return OrderResponseDto.from(orderRepository.save(order));
+        order.setHoldReason(null);
+        return OrderResponseDto.from(order);
     }
 
-    // 입고 대기 주문 목록을 페이징 조회한다
-    @Transactional(readOnly = true)
-    public Page<OrderResponseDto> getInboundPendingOrders(Pageable pageable) {
-        return orderRepository.findByStatusAndDeletedFalse(OrderStatus.INBOUND_PENDING, pageable)
-                .map(OrderResponseDto::from);
+    private Order find(Long id, Long ownerId, OrderStatus expected, String message) {
+        Order order = orderService.findOwned(id, ownerId);
+        if (order.getStatus() != expected) throw new IllegalStateException(message + " (현재: " + order.getStatus().getLabel() + ")");
+        return order;
     }
 
-    // 입고 보류 주문 목록을 페이징 조회한다
-    @Transactional(readOnly = true)
-    public Page<OrderResponseDto> getInboundHoldOrders(Pageable pageable) {
-        return orderRepository.findByStatusAndDeletedFalse(OrderStatus.INBOUND_HOLD, pageable)
-                .map(OrderResponseDto::from);
-    }
-
-    // 입고 완료 주문 목록을 페이징 조회한다
-    @Transactional(readOnly = true)
-    public Page<OrderResponseDto> getInboundCompletedOrders(Pageable pageable) {
-        return orderRepository.findByStatusAndDeletedFalse(OrderStatus.INBOUND_COMPLETED, pageable)
-                .map(OrderResponseDto::from);
-    }
-
-    // 출하되지 않은 팔레트 목록을 반환한다
-    @Transactional(readOnly = true)
-    public List<PalletResponseDto> getActivePallets() {
-        return palletRepository.findAll().stream()
-                .filter(p -> p.getStatus() != PalletStatus.SHIPPED)
-                .map(PalletResponseDto::from)
-                .collect(Collectors.toList());
-    }
-
-    // 주문 항목의 재고가 충분한지 검증한다
-    private void validateStock(Order order) {
+    // 예전에 잘못 등록된 주문도 여기서 걸러낸다
+    private void validate(Order order) {
+        if (order.getAccount() == null) throw new IllegalStateException("화주가 없는 주문입니다. 삭제 후 다시 등록해 주세요.");
+        if (order.getItems().isEmpty()) throw new IllegalStateException("상품이 없는 주문입니다.");
         for (OrderItem item : order.getItems()) {
-            Long qtyL = inventoryRepository.sumQuantityByProductId(item.getProduct().getId());
-            int cur = qtyL != null ? qtyL.intValue() : 0;
-            if (cur < item.getQuantity())
-                throw new IllegalStateException(String.format(
-                        "재고 부족: %s (현재: %d, 요청: %d)",
-                        item.getProduct().getSku(), cur, item.getQuantity()));
+            if (item.getQuantity() == null || item.getQuantity() < 1) throw new IllegalStateException("수량이 잘못된 주문입니다.");
+            long stock = productService.stockOf(item.getProduct().getId());
+            if (stock < item.getQuantity())
+                throw new IllegalStateException("재고가 부족합니다: " + item.getProduct().getSku() + " (현재 " + stock + "개, 필요 " + item.getQuantity() + "개)");
         }
     }
 
-    // 치수·중량 값 중 하나라도 입력됐는지 확인한다
-    private boolean hasAnyMeasurement(Double w, Double d, Double h, Double wt) {
-        return (w != null && w > 0) || (d != null && d > 0)
-                || (h != null && h > 0) || (wt != null && wt > 0);
-    }
-
-    // 주문 상태가 기대값과 다르면 메시지와 함께 예외를 던진다
-    private void assertStatus(Order order, OrderStatus expected, String message) {
-        if (order.getStatus() != expected)
-            throw new IllegalStateException(message + " (현재 상태: " + order.getStatus().getLabel() + ")");
+    private boolean positive(Double v) {
+        return v != null && v > 0;
     }
 }

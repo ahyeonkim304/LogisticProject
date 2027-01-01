@@ -21,6 +21,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     Page<Product> findByAccount_IdAndDeletedFalse(Long accountId, Pageable pageable);
     List<Product> findByAccount_IdAndDeletedFalse(Long accountId);
+    Optional<Product> findFirstBySkuAndAccount_Id(String sku, Long accountId);
     Optional<Product> findBySkuAndAccount_IdAndDeletedFalse(String sku, Long accountId);
 
     @Query("SELECT p FROM Product p WHERE p.account.id = :accountId AND p.deleted = false " +

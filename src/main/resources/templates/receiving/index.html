@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>상품 입고 - WMS</title>
+  <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<div class="app-layout">
+  <div th:replace="~{fragments/sidebar :: sidebar}"></div>
+  <div class="main-content">
+    <div class="content-body">
+      <div id="toast-container" class="alert-container"></div>
+      <header class="page-header">
+        <h1 class="page-title">상품 입고</h1>
+        <div class="btn-row"><button class="btn btn-primary" onclick="openForm()">+ 입고 등록</button></div>
+      </header>
+<p class="page-note">창고에 들어온 상품을 빈에 넣고 재고를 늘립니다.</p><div class="card"><div class="filter-bar"><select id="filter-shipper" data-shipper="filter" class="form-control admin-only" aria-label="화주" onchange="load(0)"></select><input id="filter-kw" class="form-control" placeholder="SKU 또는 상품명" onkeydown="if(event.key==='Enter')load(0)"><button class="btn btn-secondary btn-sm" onclick="load(0)">검색</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>입고 일시</th><th class="admin-only">화주</th><th>SKU</th><th>상품명</th><th>로케이션</th><th class="num">수량</th><th>메모</th></tr></thead><tbody id="list-body"><tr><td colspan="7" class="empty-cell">불러오는 중...</td></tr></tbody></table></div><div id="pagination"></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="drawer-backdrop" id="drawer-backdrop" onclick="closeDrawer()"></div>
+<div class="drawer" id="side-panel">
+  <div class="drawer-header"><h3 id="panel-title"></h3><button class="drawer-close" aria-label="닫기" onclick="closeDrawer()">✕</button></div>
+  <div class="drawer-body"><div class="form-group admin-only"><label class="form-label" for="p-shipper">화주 <span class="text-danger">*</span></label><select id="p-shipper" data-shipper="form" class="form-control" onchange="loadStockOptions()"></select></div><div class="form-group" id="p-product-group"><label class="form-label" for="p-product">상품 <span class="text-danger">*</span></label><select id="p-product" class="form-control" onchange="onProduct()"></select></div><div class="form-group" id="p-loc-group"><label class="form-label" for="p-loc">로케이션(빈) <span class="text-danger">*</span></label><select id="p-loc" class="form-control" ></select></div><div class="form-group" id="p-qty-group"><label class="form-label" for="p-qty">입고 수량 <span class="text-danger">*</span></label><input id="p-qty" class="form-control" type="number" min="1"></div><div class="form-group" id="p-memo-group"><label class="form-label" for="p-memo">메모</label><input id="p-memo" class="form-control" maxlength="500"></div></div>
+  <div class="drawer-footer"><button class="btn btn-secondary" onclick="closeDrawer()">취소</button><button class="btn btn-primary" id="panel-submit" onclick="submitPanel()">입고</button></div>
+</div>
+<script th:src="@{/js/app.js}"></script>
+<script>
+async function load(page = 0) {
+  const data = await fetchPage(`/inventory/history?reference=RECEIVING&keyword=${encodeURIComponent(val('filter-kw'))}${shipperParam()}`, page);
+  if (data) fillTable(data.content, r => [fmtDate(r.createdAt), { admin: orDash(r.accountName) }, `<code>${escHtml(r.productSku)}</code>`, escHtml(r.productName),
+    `<code>${escHtml(r.locationCode)}</code>`, { num: r.quantity.toLocaleString() }, orDash(r.memo)], '입고 내역이 없습니다.');
+}
+async function openForm(product) {
+  setVal('p-shipper', product?.accountId ?? shipperId()); setVal('p-qty', ''); setVal('p-memo', '');
+  await loadStockOptions();
+  if (product) { setVal('p-product', product.id); onProduct(); }
+  openDrawer('상품 입고', '입고');
+}
+// 이 상품이 이미 있는 빈을 먼저 보여준다
+function onProduct() {
+  const p = stock.products.find(x => x.id == val('p-product'));
+  const linked = new Map((p?.locations || []).map(l => [l.slice(0, l.lastIndexOf(' ')), l]));
+  stock.bins.sort((a, b) => linked.has(b.code) - linked.has(a.code));
+  fillBins(() => p, b => linked.has(b.code) ? `${linked.get(b.code)}개 보관 중` : `${b.code}${b.name ? ' · ' + b.name : ''}`);
+}
+function submitPanel() {
+  const body = { productId: val('p-product'), locationId: val('p-loc'), quantity: parseInt(val('p-qty'), 10), memo: val('p-memo') };
+  if (!checkShipper()) return;
+  if (!body.productId || !body.locationId) return showToast('상품과 로케이션을 선택해 주세요.', 'error');
+  if (!(body.quantity > 0)) return showToast('입고 수량을 1 이상 입력해 주세요.', 'error');
+  run(() => apiFetch('POST', '/inventory/receive', body), `${body.quantity.toLocaleString()}개를 입고했습니다.`, () => { closeDrawer(); load(0); });
+}
+setupShippers().then(async () => {
+  load();
+  const id = new URLSearchParams(location.search).get('productId');   // 대시보드의 안전재고 부족 품목에서 온 경우
+  if (id) { const p = (await apiFetch('GET', '/products/all')).find(x => x.id == id); if (p) openForm(p); }
+});
+</script>
+</body>
+</html>

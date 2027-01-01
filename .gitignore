@@ -36,3 +36,5 @@ logs/
 site/
 __pycache__/
 .pytest_cache/
+flow-out/
+datamart.json

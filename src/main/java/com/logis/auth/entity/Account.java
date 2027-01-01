@@ -49,6 +49,11 @@ public class Account {
 
     private LocalDateTime createdAt;
 
+    // 화면에 보여줄 화주 이름: 회사명, 없으면 아이디
+    public String getDisplayName() {
+        return companyName != null && !companyName.isBlank() ? companyName : username;
+    }
+
     @PrePersist
     public void prePersist() {
         this.createdAt = LocalDateTime.now();

@@ -2,6 +2,7 @@
 <html xmlns:th="http://www.thymeleaf.org" lang="ko">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>대시보드 - WMS</title>
   <link rel="stylesheet" th:href="@{/css/style.css}">
   <style>
@@ -167,11 +168,12 @@
 <script th:src="@{/js/app.js}"></script>
 <script>
 const STAMP_CONFIG = [
-  { key: 'INBOUND_PENDING',    cls: 'c-inbound',  icon: '📥', label: '입고 대기', href: '/inbound' },
+  { key: ['INBOUND_PENDING', 'ORDER_CREATED'], cls: 'c-inbound',  icon: '📥', label: '입고 대기', href: '/inbound' },
+  { key: 'READY_TO_SHIP',      cls: 'c-outbound', icon: '🗂', label: '출고 준비(팔레트)', href: '/pallets' },
   { key: 'OUTBOUND_PENDING',   cls: 'c-outbound', icon: '📤', label: '출고 대기', href: '/outbound' },
   { key: 'OUTBOUND_COMPLETED', cls: 'c-done',     icon: '✅', label: '출고 완료', href: '/outbound' },
   { key: 'SHIPPED',            cls: 'c-shipped',  icon: '🚚', label: '출하 완료', href: '/outbound' },
-  { key: 'ORDER_HOLD',         cls: 'c-hold',     icon: '⏸', label: '보류',     href: '/orders' },
+  { key: ['ORDER_HOLD', 'INBOUND_HOLD', 'OUTBOUND_HOLD'], cls: 'c-hold',     icon: '⏸', label: '보류',     href: '/orders' },
 ];
 
 async function loadStamps() {
@@ -181,7 +183,7 @@ async function loadStamps() {
   document.getElementById('stamp-grid').innerHTML = STAMP_CONFIG.map(c =>
     `<a class="stamp-card ${c.cls}" href="${c.href}">
       <div class="stamp-icon">${c.icon}</div>
-      <div class="stamp-value">${(counts[c.key] ?? 0).toLocaleString()}</div>
+      <div class="stamp-value">${[].concat(c.key).reduce((a, k) => a + (counts[k] ?? 0), 0).toLocaleString()}</div>
       <div class="stamp-label">${c.label}</div>
     </a>`).join('');
 }
@@ -259,7 +261,7 @@ async function loadSafetyStock() {
         </div>
         <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
           <span class="alert-deficit">-${p.deficit}</span>
-          <button class="btn-replenish" onclick="replenish(${p.productId})">보충 요청</button>
+          <a class="btn-replenish" href="/receiving?productId=${p.productId}">입고 등록</a>
         </div>
       </div>`).join('');
   } catch(e) {
@@ -267,12 +269,9 @@ async function loadSafetyStock() {
   }
 }
 
-function replenish(productId) {
-  showToast('보충 요청이 접수되었습니다. (상품 ID: ' + productId + ')', 'success');
-}
 
 document.getElementById('refresh-time').textContent =
-  '마지막 업데이트: ' + new Date().toLocaleTimeString('ko-KR');
+  '마지막 업데이트: ' + new Date().toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul' });
 
 Promise.all([loadStamps(), loadTopProducts(), loadZoneCapacity(), loadSafetyStock()]);
 </script>

@@ -24,8 +24,10 @@ public interface InventoryRepository extends JpaRepository<Inventory, Long> {
     @Query("SELECT COUNT(i) FROM Inventory i WHERE i.product.id = :productId AND i.quantity > 0")
     Long countLocationsByProductId(@Param("productId") Long productId);
 
-    @Query("SELECT SUM(i.quantity) FROM Inventory i")
-    Long sumTotalQuantity();
+    @Query("SELECT COALESCE(SUM(i.quantity), 0) FROM Inventory i WHERE :accountId IS NULL OR i.product.account.id = :accountId")
+    long sumQuantity(@Param("accountId") Long accountId);
+
+    boolean existsByLocation_Id(Long locationId);
 
     boolean existsByLocation_IdAndQuantityGreaterThan(Long locationId, int quantity);
 

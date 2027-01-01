@@ -1,67 +1,96 @@
 package com.logis.wms.service;
 
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /** 일 배치(dw/etl.py)가 만든 dw 스키마를 조회한다. 웹에서는 읽기만 한다. */
 @Service
 @RequiredArgsConstructor
 public class DataMartService {
 
-    private static final String LAST_DAY = "(SELECT max(base_date) FROM dw.mart_stock_status)";
+    private static final int DEFAULT_DAYS = 30;
+    private static final int MAX_DAYS = 366;
 
     private final JdbcTemplate jdbc;
 
-    // 마지막 기준일의 재고 현황과 최근 30일 입출고·불일치를 반환한다 (accountId가 null이면 전체 화주)
-    public Map<String, Object> getSummary(Long accountId, boolean includeOwners) {
+    // 기간의 입출고와 마지막 날 재고 현황을 반환한다. from과 to가 같으면 하루치다. (accountId가 null이면 전체 화주)
+    public Map<String, Object> getSummary(Long accountId, boolean includeOwners, LocalDate from, LocalDate to) {
+        if (from != null && to != null && from.isAfter(to)) throw new IllegalArgumentException("시작일이 종료일보다 늦습니다.");
         Map<String, Object> result = new LinkedHashMap<>();
         try {
-            result.put("baseDate", jdbc.queryForObject("SELECT to_char(" + LAST_DAY + ", 'YYYY-MM-DD')", String.class));
-            if (includeOwners) result.put("owners", getOwners());
-            result.put("stock", getStock(accountId));
-            result.put("flow", getFlow(accountId));
-            result.put("mismatches", getMismatches(accountId));
+            Map<String, Object> range = jdbc.queryForMap("SELECT min(base_date)::text AS first, max(base_date)::text AS last FROM dw.mart_stock_status");
+            if (range.get("last") == null) return empty(result);
+            LocalDate first = LocalDate.parse((String) range.get("first")), last = LocalDate.parse((String) range.get("last"));
+            LocalDate end = to == null || to.isAfter(last) ? last : to;
+            LocalDate start = from != null ? from : end.minusDays(DEFAULT_DAYS - 1);
+            if (start.isBefore(first)) start = first;
+            if (ChronoUnit.DAYS.between(start, end) >= MAX_DAYS) throw new IllegalArgumentException("기간은 최대 " + MAX_DAYS + "일까지 조회할 수 있습니다.");
+
+            result.put("firstDate", first.toString());
+            result.put("lastDate", last.toString());
+            result.put("from", start.toString());
+            result.put("to", end.toString());
+            if (includeOwners) result.put("owners", jdbc.queryForList(
+                    "SELECT DISTINCT account_id, owner_name FROM dw.dim_product WHERE account_id IS NOT NULL ORDER BY owner_name"));
+            result.put("baseDate", end.toString());
+            result.put("stock", getStock(accountId, start, end));
+            result.put("flow", getFlow(accountId, start, end));
+            result.put("mismatches", getMismatches(accountId, start, end));
             result.put("runs", getRuns());
+            return result;
         } catch (BadSqlGrammarException e) {
-            // 일 배치를 한 번도 실행하지 않아 dw 테이블이 없는 경우
-            result.clear();
-            result.put("baseDate", null);
+            return empty(result);   // 일 배치를 한 번도 실행하지 않아 dw 테이블이 없는 경우
         }
+    }
+
+    public String getOwnerName(Long accountId) {
+        if (accountId == null) return "전체 화주";
+        List<String> names = jdbc.queryForList("SELECT owner_name FROM dw.dim_product WHERE account_id = ? LIMIT 1", String.class, accountId);
+        return names.isEmpty() ? "화주" : names.get(0);
+    }
+
+    private Map<String, Object> empty(Map<String, Object> result) {
+        result.clear();
+        result.put("baseDate", null);
         return result;
     }
 
-    private List<Map<String, Object>> getOwners() {
-        return jdbc.queryForList("SELECT DISTINCT account_id, owner_name FROM dw.dim_product "
-            + "WHERE account_id IS NOT NULL ORDER BY owner_name");
-    }
-
-    private List<Map<String, Object>> getStock(Long accountId) {
-        return query("SELECT p.sku, p.name, p.category, p.owner_name, m.closing_qty, m.safety_stock, "
-            + "m.avg_outbound, m.days_of_supply, m.status "
+    // 상품마다 기초 재고 + 기간 입고 − 출고 ± 조정 = 마감 재고
+    private List<Map<String, Object>> getStock(Long accountId, LocalDate from, LocalDate to) {
+        return query("SELECT p.sku, p.name, p.category, p.owner_name, t.opening_qty, t.inbound, t.outbound, t.adjust, "
+            + "m.closing_qty, m.safety_stock, m.avg_outbound, m.days_of_supply, m.status "
             + "FROM dw.mart_stock_status m JOIN dw.dim_product p ON p.product_id = m.product_id "
-            + "WHERE m.base_date = " + LAST_DAY,
-            "ORDER BY CASE m.status WHEN '부족' THEN 1 WHEN '주의' THEN 2 ELSE 3 END, m.days_of_supply, p.sku", accountId);
+            + "JOIN (SELECT product_id, (array_agg(opening_qty ORDER BY base_date))[1] AS opening_qty, "
+            + "sum(inbound_qty) AS inbound, sum(outbound_qty) AS outbound, sum(adjust_qty) AS adjust "
+            + "FROM dw.fact_inventory_daily WHERE base_date BETWEEN ? AND ? GROUP BY product_id) t ON t.product_id = m.product_id "
+            + "WHERE m.base_date = ?",
+            "ORDER BY CASE m.status WHEN '부족' THEN 1 WHEN '주의' THEN 2 ELSE 3 END, m.days_of_supply, p.owner_name, p.sku", accountId, from, to, to);
     }
 
-    private List<Map<String, Object>> getFlow(Long accountId) {
-        return query("SELECT to_char(f.base_date, 'YYYY-MM-DD') AS base_date, "
-            + "sum(f.inbound_qty) AS inbound, sum(f.outbound_qty) AS outbound "
+    private List<Map<String, Object>> getFlow(Long accountId, LocalDate from, LocalDate to) {
+        return query("SELECT to_char(f.base_date, 'YYYY-MM-DD') AS base_date, sum(f.opening_qty) AS opening, "
+            + "sum(f.inbound_qty) AS inbound, sum(f.outbound_qty) AS outbound, sum(f.adjust_qty) AS adjust, sum(f.closing_qty) AS closing "
             + "FROM dw.fact_inventory_daily f JOIN dw.dim_product p ON p.product_id = f.product_id "
-            + "WHERE f.base_date > " + LAST_DAY + " - 30",
-            "GROUP BY f.base_date ORDER BY f.base_date", accountId);
+            + "WHERE f.base_date BETWEEN ? AND ?",
+            "GROUP BY f.base_date ORDER BY f.base_date", accountId, from, to);
     }
 
-    private List<Map<String, Object>> getMismatches(Long accountId) {
+    private List<Map<String, Object>> getMismatches(Long accountId, LocalDate from, LocalDate to) {
         return query("SELECT to_char(d.base_date, 'YYYY-MM-DD') AS base_date, p.sku, p.name, p.owner_name, "
             + "d.expected_qty, d.actual_qty, d.diff_qty "
             + "FROM dw.dq_stock_mismatch d JOIN dw.dim_product p ON p.product_id = d.product_id "
-            + "WHERE d.base_date > " + LAST_DAY + " - 30",
-            "ORDER BY d.base_date DESC, p.sku", accountId);
+            + "WHERE d.base_date BETWEEN ? AND ?",
+            "ORDER BY d.base_date DESC, p.sku", accountId, from, to);
     }
 
     private List<Map<String, Object>> getRuns() {
@@ -70,9 +99,9 @@ public class DataMartService {
             + "FROM dw.etl_run ORDER BY run_id DESC LIMIT 7");
     }
 
-    private List<Map<String, Object>> query(String select, String tail, Long accountId) {
-        return accountId == null
-            ? jdbc.queryForList(select + " " + tail)
-            : jdbc.queryForList(select + " AND p.account_id = ? " + tail, accountId);
+    private List<Map<String, Object>> query(String select, String tail, Long accountId, LocalDate... dates) {
+        List<Object> args = new ArrayList<>(Arrays.asList((Object[]) dates));
+        if (accountId != null) args.add(accountId);
+        return jdbc.queryForList(select + (accountId != null ? " AND p.account_id = ? " : " ") + tail, args.toArray());
     }
 }

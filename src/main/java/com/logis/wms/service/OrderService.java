@@ -1,9 +1,7 @@
 package com.logis.wms.service;
 
 import com.logis.auth.entity.Account;
-import com.logis.auth.enums.AccountRole;
-import com.logis.auth.enums.AccountStatus;
-import com.logis.auth.repository.AccountRepository;
+import com.logis.auth.service.AccountService;
 import com.logis.wms.dto.order.BulkOrderResult;
 import com.logis.wms.dto.order.OrderCreateDto;
 import com.logis.wms.dto.order.OrderItemDto;
@@ -12,215 +10,212 @@ import com.logis.wms.entity.Order;
 import com.logis.wms.entity.OrderItem;
 import com.logis.wms.entity.Product;
 import com.logis.wms.enums.OrderStatus;
+import com.logis.wms.repository.InventoryRepository;
+import com.logis.wms.repository.OrderItemRepository;
 import com.logis.wms.repository.OrderRepository;
 import com.logis.wms.repository.ProductRepository;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
 @Service
 @RequiredArgsConstructor
 @Transactional
 public class OrderService {
 
+    private static final int MAX_QUANTITY = 1_000_000;
+    // 출고 작업 전이라 내용을 바꾸거나 지울 수 있는 상태
+    private static final Set<OrderStatus> EDITABLE = EnumSet.of(OrderStatus.ORDER_CREATED, OrderStatus.INBOUND_PENDING);
+    private static final Set<OrderStatus> HOLDABLE = EnumSet.of(OrderStatus.ORDER_CREATED, OrderStatus.INBOUND_PENDING, OrderStatus.INBOUND_COMPLETED);
+
     private final OrderRepository orderRepository;
+    private final OrderItemRepository orderItemRepository;
     private final ProductRepository productRepository;
-    private final AccountRepository accountRepository;
+    private final InventoryRepository inventoryRepository;
+    private final ProductService productService;
+    private final AccountService accountService;
 
-    // 상태·계정·키워드 필터로 주문 목록을 페이징 조회한다
     @Transactional(readOnly = true)
-    public Page<OrderResponseDto> getOrders(OrderStatus status, Long accountId,
-                                            String keyword, Pageable pageable) {
-        String kw = (keyword != null && !keyword.isBlank())
-                ? "%" + keyword.trim().toUpperCase() + "%" : null;
-        return orderRepository.searchOrders(kw, accountId, status, pageable)
-                .map(OrderResponseDto::from);
+    public Page<OrderResponseDto> getOrders(Collection<OrderStatus> statuses, Long accountId, String keyword, Pageable pageable) {
+        String kw = keyword != null && !keyword.isBlank() ? "%" + keyword.trim().toUpperCase() + "%" : null;
+        Collection<OrderStatus> target = statuses == null || statuses.isEmpty() ? Arrays.asList(OrderStatus.values()) : statuses;
+        return orderRepository.searchOrders(kw, accountId, target, pageable).map(OrderResponseDto::from);
     }
 
-    // 주문 단건을 조회하고 접근 권한을 검증한다
     @Transactional(readOnly = true)
-    public OrderResponseDto getOrder(Long id, Long accountId) {
-        Order order = findActiveOrder(id);
-        verifyOwnership(order, accountId);
-        return OrderResponseDto.from(order);
+    public OrderResponseDto getOrder(Long id, Long ownerId) {
+        return OrderResponseDto.from(findOwned(id, ownerId));
     }
 
-    // 주문을 생성하고 INBOUND_PENDING 상태로 저장한다
-    public OrderResponseDto createOrder(OrderCreateDto dto, Long sessionAccountId) {
-        Long resolvedId = resolveAccountId(sessionAccountId, dto.getAccountId());
-        Account account = resolveAndValidateAccount(resolvedId);
-        return buildAndSaveOrder(dto, account);
+    // 주문을 등록한다. 가용재고(현재고 − 미출고 주문 수량)가 부족하면 받지 않는다.
+    public OrderResponseDto createOrder(OrderCreateDto dto, Long ownerId) {
+        Account account = accountService.resolveShipper(ownerId, dto.getAccountId());
+        return OrderResponseDto.from(save(new Order(), dto, account));
     }
 
-    // 엑셀 파일을 파싱하여 주문을 일괄 등록하고 성공/실패 건수를 반환한다
-    public BulkOrderResult bulkCreateOrders(MultipartFile file, Long accountId) {
-        Account account = resolveAndValidateAccount(accountId);
+    public OrderResponseDto updateOrder(Long id, OrderCreateDto dto, Long ownerId) {
+        Order order = findOwned(id, ownerId);
+        if (!EDITABLE.contains(order.getStatus()))
+            throw new IllegalStateException("입고 대기 상태의 주문만 수정할 수 있습니다. (현재: " + order.getStatus().getLabel() + ")");
+        if (order.getAccount() == null) throw new IllegalStateException("화주가 없는 주문은 수정할 수 없습니다. 삭제 후 다시 등록해 주세요.");
+        return OrderResponseDto.from(save(order, dto, order.getAccount()));
+    }
+
+    // 엑셀 한 행이 주문 한 건이다. 잘못된 행은 건너뛰고 이유를 알려준다.
+    public BulkOrderResult bulkCreateOrders(MultipartFile file, Long ownerId, Long requestedId) {
+        Account account = accountService.resolveShipper(ownerId, requestedId);
         List<String> errors = new ArrayList<>();
-        int successCount = 0;
-
+        int success = 0;
         try (Workbook wb = WorkbookFactory.create(file.getInputStream())) {
             Sheet sheet = wb.getSheetAt(0);
+            DataFormatter text = new DataFormatter();
             for (int i = 1; i <= sheet.getLastRowNum(); i++) {
                 Row row = sheet.getRow(i);
-                if (row == null) continue;
+                if (row == null || (text.formatCellValue(row.getCell(0)) + text.formatCellValue(row.getCell(1))).isBlank()) continue;
                 try {
-                    String customerName = cellString(row, 0);
-                    String sku = cellString(row, 1);
-                    int qty = (int) row.getCell(2).getNumericCellValue();
-
-                    Optional<Product> productOpt = (accountId != null)
-                            ? productRepository.findBySkuAndAccount_IdAndDeletedFalse(sku, accountId)
-                            : productRepository.findBySkuAndDeletedFalse(sku);
-                    Product product = productOpt
-                            .orElseThrow(() -> new IllegalArgumentException("상품 SKU 없음: " + sku));
-
+                    String sku = text.formatCellValue(row.getCell(1)).trim();
+                    Product product = productRepository.findBySkuAndAccount_IdAndDeletedFalse(sku, account.getId())
+                            .orElseThrow(() -> new IllegalArgumentException("등록되지 않은 SKU입니다: " + sku));
+                    OrderItemDto item = new OrderItemDto();
+                    item.setProductId(product.getId());
+                    item.setQuantity(readQuantity(row.getCell(2)));
                     OrderCreateDto dto = new OrderCreateDto();
-                    dto.setCustomerName(customerName);
-                    OrderItemDto itemDto = new OrderItemDto();
-                    itemDto.setProductId(product.getId());
-                    itemDto.setQuantity(qty);
-                    dto.setItems(List.of(itemDto));
-                    buildAndSaveOrder(dto, account);
-                    successCount++;
-                } catch (Exception e) {
-                    errors.add("행 " + (i + 1) + ": " + e.getMessage());
+                    dto.setCustomerName(text.formatCellValue(row.getCell(0)).trim());
+                    dto.setMemo(text.formatCellValue(row.getCell(3)).trim());
+                    dto.setItems(List.of(item));
+                    save(new Order(), dto, account);
+                    success++;
+                } catch (IllegalArgumentException | IllegalStateException e) {
+                    errors.add((i + 1) + "행: " + e.getMessage());
                 }
             }
+        } catch (IOException | RuntimeException e) {
+            throw new IllegalArgumentException("엑셀 파일을 읽을 수 없습니다. 양식을 내려받아 다시 작성해 주세요.");
+        }
+        return new BulkOrderResult(success, errors.size(), errors);
+    }
+
+    // 엑셀 업로드 양식
+    public byte[] createTemplate() {
+        try (Workbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = wb.createSheet("주문");
+            String[] heads = {"고객명", "SKU", "수량", "메모"};
+            Row head = sheet.createRow(0);
+            for (int i = 0; i < heads.length; i++) {
+                head.createCell(i).setCellValue(heads[i]);
+                sheet.setColumnWidth(i, 20 * 256);
+            }
+            wb.write(out);
+            return out.toByteArray();
         } catch (IOException e) {
-            throw new IllegalStateException("엑셀 파일을 읽을 수 없습니다: " + e.getMessage());
+            throw new IllegalStateException("양식을 만들지 못했습니다.");
         }
-
-        return new BulkOrderResult(successCount, errors.size(), errors);
     }
 
-    // INBOUND_PENDING 이전 상태의 주문만 소프트 삭제한다
-    public void deleteOrder(Long id, Long accountId) {
-        Order order = findActiveOrder(id);
-        verifyOwnership(order, accountId);
-        if (order.getStatus() != OrderStatus.ORDER_CREATED
-                && order.getStatus() != OrderStatus.INBOUND_PENDING) {
-            throw new IllegalStateException("입고 대기(INBOUND_PENDING) 상태의 주문만 삭제할 수 있습니다.");
-        }
+    public void deleteOrder(Long id, Long ownerId) {
+        Order order = findOwned(id, ownerId);
+        if (!EDITABLE.contains(order.getStatus()))
+            throw new IllegalStateException("입고 대기 상태의 주문만 삭제할 수 있습니다. (현재: " + order.getStatus().getLabel() + ")");
         order.setDeleted(true);
-        orderRepository.save(order);
     }
 
-    // 주문을 ORDER_HOLD 상태로 전환하고 이전 상태를 prevStatus에 보존한다
-    public void holdOrder(Long id, String reason) {
-        Order order = findActiveOrder(id);
-        if (order.getStatus() == OrderStatus.OUTBOUND_COMPLETED
-                || order.getStatus() == OrderStatus.SHIPPED)
-            throw new IllegalStateException("출고완료된 주문은 보류할 수 없습니다.");
-        if (order.getStatus() == OrderStatus.ORDER_HOLD)
-            throw new IllegalStateException("이미 주문 보류 상태입니다.");
+    // 주문을 보류하고 원래 상태를 기억한다. 팔레트에 담긴 주문은 먼저 팔레트에서 빼야 한다.
+    public void holdOrder(Long id, String reason, Long ownerId) {
+        Order order = findOwned(id, ownerId);
+        if (!HOLDABLE.contains(order.getStatus()))
+            throw new IllegalStateException("이 상태에서는 보류할 수 없습니다. (현재: " + order.getStatus().getLabel() + ")");
         order.setPrevStatus(order.getStatus());
         order.setHoldReason(reason);
         order.setStatus(OrderStatus.ORDER_HOLD);
-        orderRepository.save(order);
     }
 
-    // 보류 상태의 주문을 prevStatus로 복원한다
-    public void resumeOrder(Long id) {
-        Order order = findActiveOrder(id);
-        if (order.getStatus() != OrderStatus.ORDER_HOLD)
-            throw new IllegalStateException("주문 보류 상태가 아닙니다.");
-        OrderStatus prev = order.getPrevStatus();
-        if (prev == null) prev = OrderStatus.INBOUND_PENDING;
-        order.setStatus(prev);
+    public void resumeOrder(Long id, Long ownerId) {
+        Order order = findOwned(id, ownerId);
+        if (order.getStatus() != OrderStatus.ORDER_HOLD) throw new IllegalStateException("주문 보류 상태가 아닙니다.");
+        order.setStatus(order.getPrevStatus() != null ? order.getPrevStatus() : OrderStatus.INBOUND_PENDING);
         order.setPrevStatus(null);
         order.setHoldReason(null);
-        orderRepository.save(order);
     }
 
-    // 특정 상태의 주문 전체를 리스트로 반환한다
-    @Transactional(readOnly = true)
-    public List<OrderResponseDto> getOrdersByStatus(OrderStatus status) {
-        return orderRepository.findByStatusAndDeletedFalse(status).stream()
-                .map(OrderResponseDto::from)
-                .collect(Collectors.toList());
-    }
-
-    // 삭제되지 않은 주문을 ID로 조회하고 없으면 예외를 던진다
-    Order findActiveOrder(Long id) {
-        return orderRepository.findById(id)
+    // 삭제되지 않은 주문을 찾고, 화주라면 자기 주문인지 확인한다
+    Order findOwned(Long id, Long ownerId) {
+        Order order = orderRepository.findById(id)
                 .filter(o -> Boolean.FALSE.equals(o.getDeleted()))
-                .orElseThrow(() -> new IllegalArgumentException("주문을 찾을 수 없습니다: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("주문을 찾을 수 없습니다."));
+        if (ownerId != null && (order.getAccount() == null || !ownerId.equals(order.getAccount().getId())))
+            throw new IllegalStateException("접근 권한이 없습니다.");
+        return order;
     }
 
-    // 세션 accountId를 우선 사용하고, 없으면 DTO의 accountId를 사용한다 (둘 다 없으면 null 허용)
-    private Long resolveAccountId(Long sessionAccountId, Long dtoAccountId) {
-        if (sessionAccountId != null) return sessionAccountId;
-        if (dtoAccountId != null) return dtoAccountId;
-        return null;
-    }
-
-    // accountId로 계정을 조회하고 CLIENT는 APPROVED 상태인지 검증한다
-    private Account resolveAndValidateAccount(Long accountId) {
-        if (accountId == null) return null;
-        Account account = accountRepository.findById(accountId)
-                .orElseThrow(() -> new IllegalArgumentException("계정을 찾을 수 없습니다."));
-        if (account.getRole() == AccountRole.CLIENT
-                && account.getStatus() != AccountStatus.APPROVED) {
-            throw new IllegalStateException(
-                    "승인된 고객만 주문을 생성할 수 있습니다. (현재 상태: " + account.getStatus() + ")");
+    private Order save(Order order, OrderCreateDto dto, Account account) {
+        if (dto.getCustomerName() == null || dto.getCustomerName().isBlank()) throw new IllegalArgumentException("고객명을 입력해 주세요.");
+        // 같은 상품은 합치고, 여러 주문이 동시에 들어와도 서로 막히지 않게 상품 번호 순으로 확인한다
+        Map<Long, Integer> quantities = new TreeMap<>();
+        for (OrderItemDto item : dto.getItems()) {
+            if (item.getProductId() == null) throw new IllegalArgumentException("상품을 선택해 주세요.");
+            if (item.getQuantity() == null || item.getQuantity() < 1 || item.getQuantity() > MAX_QUANTITY)
+                throw new IllegalArgumentException("수량은 1 이상 1,000,000 이하로 입력해 주세요.");
+            quantities.merge(item.getProductId(), item.getQuantity(), Integer::sum);
         }
-        return account;
-    }
+        if (quantities.isEmpty()) throw new IllegalArgumentException("상품을 1개 이상 담아 주세요.");
 
-    // 주문 엔티티와 주문 항목을 생성하고 저장 후 주문번호를 부여한다
-    private OrderResponseDto buildAndSaveOrder(OrderCreateDto dto, Account account) {
-        Order order = new Order();
-        order.setCustomerName(dto.getCustomerName());
-        order.setDeleted(false);
-        order.setAccount(account);
-
-        for (OrderItemDto itemDto : dto.getItems()) {
-            Product product = productRepository.findById(itemDto.getProductId())
-                    .filter(p -> Boolean.FALSE.equals(p.getDeleted()))
-                    .orElseThrow(() -> new IllegalArgumentException(
-                            "상품을 찾을 수 없습니다: " + itemDto.getProductId()));
+        List<OrderItem> items = new ArrayList<>();
+        quantities.forEach((productId, quantity) -> {
+            Product product = productService.findOwned(productId, account.getId());
+            inventoryRepository.findByProductIdForUpdate(productId);   // 같은 재고를 두 주문이 동시에 잡지 못하게 잠근다
+            long available = productService.stockOf(productId)
+                    - orderItemRepository.sumReserved(productId, order.getId() != null ? order.getId() : -1L);
+            if (available < quantity)
+                throw new IllegalStateException("가용재고가 부족합니다: " + product.getSku() + " (가능 " + Math.max(available, 0) + "개, 요청 " + quantity + "개)");
             OrderItem item = new OrderItem();
             item.setOrder(order);
             item.setProduct(product);
-            item.setQuantity(itemDto.getQuantity());
-            order.getItems().add(item);
-        }
+            item.setQuantity(quantity);
+            items.add(item);
+        });
 
+        order.setAccount(account);
+        order.setCustomerName(dto.getCustomerName().trim());
+        order.setMemo(dto.getMemo());
+        order.getItems().clear();
+        order.getItems().addAll(items);
+        if (order.getId() != null) return order;
+        order.setDeleted(false);
         order.setStatus(OrderStatus.INBOUND_PENDING);
         Order saved = orderRepository.save(order);
         saved.setOrderNo("ORD-" + String.format("%08d", saved.getId()));
-        return OrderResponseDto.from(orderRepository.save(saved));
+        return saved;
     }
 
-    // 일반 사용자가 다른 계정의 주문에 접근하면 예외를 던진다
-    private void verifyOwnership(Order order, Long accountId) {
-        if (accountId != null
-                && (order.getAccount() == null
-                    || !accountId.equals(order.getAccount().getId()))) {
-            throw new IllegalStateException("접근 권한이 없습니다.");
+    private Integer readQuantity(Cell cell) {
+        try {
+            double value = cell.getCellType() == CellType.NUMERIC ? cell.getNumericCellValue() : Double.parseDouble(cell.getStringCellValue().trim());
+            if (value != Math.rint(value)) throw new NumberFormatException();
+            return (int) value;
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("수량은 숫자(정수)로 입력해 주세요.");
         }
-    }
-
-    // 엑셀 셀 값을 문자열로 읽는다 (숫자 셀은 정수로 변환)
-    private String cellString(Row row, int col) {
-        var cell = row.getCell(col);
-        if (cell == null) return "";
-        return switch (cell.getCellType()) {
-            case STRING -> cell.getStringCellValue().trim();
-            case NUMERIC -> String.valueOf((long) cell.getNumericCellValue());
-            default -> "";
-        };
     }
 }

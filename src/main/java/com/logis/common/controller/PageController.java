@@ -1,5 +1,6 @@
 package com.logis.common.controller;
 
+import org.springframework.web.bind.annotation.PostMapping;
 import com.logis.auth.dto.SessionUser;
 import javax.servlet.http.HttpSession;
 import org.springframework.stereotype.Controller;
@@ -28,6 +29,23 @@ public class PageController {
     @GetMapping({"", "/"})
     public String dashboard() {
         return "dashboard/index";
+    }
+
+    @GetMapping("/password")
+    public String password() {
+        return "auth/password";
+    }
+
+    // 로그아웃하고 로그인 화면으로 보낸다
+    @PostMapping("/logout")
+    public String logout(HttpSession session) {
+        session.invalidate();
+        return "redirect:/login";
+    }
+
+    @GetMapping("/receiving")
+    public String receiving() {
+        return "receiving/index";
     }
 
     @GetMapping("/products")

@@ -1,9 +1,12 @@
 package com.logis.wms.service;
 
+import com.logis.auth.service.AccountService;
 import com.logis.wms.dto.order.OrderResponseDto;
+import com.logis.wms.dto.pallet.PalletCreateDto;
 import com.logis.wms.dto.pallet.PalletResponseDto;
 import com.logis.wms.dto.pallet.PickingItemDto;
 import com.logis.wms.entity.Inventory;
+import com.logis.wms.entity.InventoryLog;
 import com.logis.wms.entity.Order;
 import com.logis.wms.entity.OrderItem;
 import com.logis.wms.entity.Pallet;
@@ -11,19 +14,26 @@ import com.logis.wms.entity.PalletOrder;
 import com.logis.wms.entity.Product;
 import com.logis.wms.enums.OrderStatus;
 import com.logis.wms.enums.PalletStatus;
+import com.logis.wms.repository.InventoryLogRepository;
 import com.logis.wms.repository.InventoryRepository;
-import com.logis.wms.repository.OrderRepository;
 import com.logis.wms.repository.PalletOrderRepository;
 import com.logis.wms.repository.PalletRepository;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -32,162 +42,147 @@ public class PalletService {
 
     private final PalletRepository palletRepository;
     private final PalletOrderRepository palletOrderRepository;
-    private final OrderRepository orderRepository;
     private final InventoryRepository inventoryRepository;
+    private final InventoryLogRepository inventoryLogRepository;
+    private final OrderService orderService;
     private final OutboundService outboundService;
+    private final AccountService accountService;
 
-    // 팔레트를 생성하고 날짜 기반 팔레트 코드를 부여한다
-    public PalletResponseDto createPallet(String name) {
+    @Transactional(readOnly = true)
+    public Page<PalletResponseDto> getPallets(boolean shipped, Long accountId, Pageable pageable) {
+        List<PalletStatus> statuses = shipped ? List.of(PalletStatus.SHIPPED) : List.of(PalletStatus.CREATED, PalletStatus.PACKED);
+        return palletRepository.search(accountId, statuses, pageable)
+                .map(p -> new PalletResponseDto(p, palletOrderRepository.findByPalletId(p.getId()).size()));
+    }
+
+    @Transactional(readOnly = true)
+    public PalletResponseDto getPallet(Long id, Long ownerId) {
+        return detail(findOwned(id, ownerId));
+    }
+
+    // 팔레트를 만들고 PLT-날짜-번호 형식의 코드를 붙인다
+    public PalletResponseDto createPallet(PalletCreateDto dto, Long ownerId) {
         Pallet pallet = new Pallet();
-        pallet.setName(name != null && !name.isBlank() ? name.trim() : null);
-        pallet.setStatus(PalletStatus.CREATED);
-        Pallet saved = palletRepository.save(pallet);
-        String dateStr = java.time.LocalDate.now()
-                .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"));
-        saved.setPalletCode(String.format("PLT-%s-%04d", dateStr, saved.getId()));
-        return PalletResponseDto.from(palletRepository.save(saved));
-    }
-
-    // INBOUND_COMPLETED 주문을 팔레트에 추가하고 READY_TO_SHIP으로 전환한다
-    public PalletResponseDto addOrderToPallet(Long palletId, Long orderId) {
-        Pallet pallet = findActivePallet(palletId);
-        Order order = orderRepository.findById(orderId)
-                .filter(o -> Boolean.FALSE.equals(o.getDeleted()))
-                .orElseThrow(() -> new IllegalArgumentException("주문을 찾을 수 없습니다: " + orderId));
-
-        if (order.getStatus() != OrderStatus.INBOUND_COMPLETED)
-            throw new IllegalStateException(
-                    "입고 완료(INBOUND_COMPLETED) 상태인 주문만 팔레트에 추가할 수 있습니다. "
-                    + "(현재 상태: " + order.getStatus() + ")");
-
-        if (palletOrderRepository.findByPalletId(palletId).stream()
-                .anyMatch(po -> po.getOrder().getId().equals(orderId)))
-            throw new IllegalStateException("이미 팔레트에 포함된 주문입니다.");
-
-        PalletOrder palletOrder = new PalletOrder();
-        palletOrder.setPallet(pallet);
-        palletOrder.setOrder(order);
-        palletOrderRepository.save(palletOrder);
-
-        order.setStatus(OrderStatus.READY_TO_SHIP);
-        orderRepository.save(order);
-        return buildDetail(pallet);
-    }
-
-    // 팔레트에서 주문을 제거하고 해당 주문을 INBOUND_COMPLETED로 되돌린다
-    public void removeOrderFromPallet(Long palletId, Long orderId) {
-        PalletOrder palletOrder = palletOrderRepository.findByPalletId(palletId).stream()
-                .filter(po -> po.getOrder().getId().equals(orderId))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("팔레트에서 주문을 찾을 수 없습니다."));
-        palletOrder.getOrder().setStatus(OrderStatus.INBOUND_COMPLETED);
-        orderRepository.save(palletOrder.getOrder());
-        palletOrderRepository.delete(palletOrder);
-    }
-
-    // 팔레트 내 모든 주문 상품을 FIFO로 출고하고 주문·팔레트를 SHIPPED로 전환한다
-    public void processOutbound(Long palletId) {
-        Pallet pallet = findActivePallet(palletId);
-        List<PalletOrder> palletOrders = palletOrderRepository.findByPalletId(palletId);
-        if (palletOrders.isEmpty()) throw new IllegalStateException("팔레트에 주문이 없습니다.");
-
-        Map<Long, int[]> required = new HashMap<>();
-        Map<Long, String> skuMap = new HashMap<>();
-        for (PalletOrder po : palletOrders) {
-            for (OrderItem item : po.getOrder().getItems()) {
-                Long pid = item.getProduct().getId();
-                required.merge(pid, new int[]{item.getQuantity()}, (a, b) -> new int[]{a[0] + b[0]});
-                skuMap.put(pid, item.getProduct().getSku());
-            }
-        }
-
-        for (Map.Entry<Long, int[]> entry : required.entrySet()) {
-            outboundService.deductFifo(entry.getKey(), skuMap.get(entry.getKey()),
-                    entry.getValue()[0], "PALLET", palletId);
-        }
-
-        for (PalletOrder po : palletOrders) {
-            po.getOrder().setStatus(OrderStatus.SHIPPED);
-            orderRepository.save(po.getOrder());
-        }
-
-        pallet.setStatus(PalletStatus.SHIPPED);
+        pallet.setAccount(accountService.resolveShipper(ownerId, dto.getAccountId()));
+        pallet.setName(blankToNull(dto.getName()));
         palletRepository.save(pallet);
+        pallet.setPalletCode(String.format("PLT-%s-%04d",
+                LocalDate.now(ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.BASIC_ISO_DATE), pallet.getId()));
+        return detail(pallet);
     }
 
-    // 출하되지 않은 팔레트 목록을 반환한다
-    @Transactional(readOnly = true)
-    public List<PalletResponseDto> getActivePallets() {
-        return palletRepository.findAll().stream()
-                .filter(p -> p.getStatus() != PalletStatus.SHIPPED)
-                .map(PalletResponseDto::from)
-                .collect(Collectors.toList());
+    public PalletResponseDto renamePallet(Long id, String name, Long ownerId) {
+        Pallet pallet = findActive(id, ownerId);
+        pallet.setName(blankToNull(name));
+        return detail(pallet);
     }
 
-    // 팔레트 상세 정보(주문 목록·피킹 목록 포함)를 반환한다
-    @Transactional(readOnly = true)
-    public PalletResponseDto getPalletDetail(Long palletId) {
-        return buildDetail(findActivePallet(palletId));
+    public void deletePallet(Long id, Long ownerId) {
+        Pallet pallet = findActive(id, ownerId);
+        if (!palletOrderRepository.findByPalletId(id).isEmpty())
+            throw new IllegalStateException("주문이 담긴 팔레트는 삭제할 수 없습니다. 주문을 먼저 빼 주세요.");
+        palletRepository.delete(pallet);
     }
 
-    // 팔레트에 배정되지 않은 INBOUND_COMPLETED 주문 목록을 반환한다
-    @Transactional(readOnly = true)
-    public List<OrderResponseDto> getAvailableOrders() {
-        Set<Long> inPallet = palletOrderRepository.findAll().stream()
-                .filter(po -> po.getPallet().getStatus() != PalletStatus.SHIPPED)
-                .map(po -> po.getOrder().getId())
-                .collect(Collectors.toSet());
-        return orderRepository.findByStatusAndDeletedFalse(OrderStatus.INBOUND_COMPLETED).stream()
-                .filter(o -> !inPallet.contains(o.getId()))
-                .map(OrderResponseDto::from)
-                .collect(Collectors.toList());
+    // 입고 완료한 같은 화주의 주문만 담는다
+    public PalletResponseDto addOrder(Long palletId, Long orderId, Long ownerId) {
+        Pallet pallet = findActive(palletId, ownerId);
+        Order order = orderService.findOwned(orderId, ownerId);
+        if (order.getStatus() != OrderStatus.INBOUND_COMPLETED)
+            throw new IllegalStateException("입고 완료한 주문만 담을 수 있습니다. (현재: " + order.getStatus().getLabel() + ")");
+        if (order.getAccount() == null) throw new IllegalStateException("화주가 없는 주문은 담을 수 없습니다.");
+        if (pallet.getAccount() == null && palletOrderRepository.findByPalletId(palletId).isEmpty()) pallet.setAccount(order.getAccount());
+        if (pallet.getAccount() == null || !pallet.getAccount().getId().equals(order.getAccount().getId()))
+            throw new IllegalStateException("팔레트와 주문의 화주가 다릅니다.");
+        PalletOrder link = new PalletOrder();
+        link.setPallet(pallet);
+        link.setOrder(order);
+        palletOrderRepository.save(link);
+        order.setStatus(OrderStatus.READY_TO_SHIP);
+        return detail(pallet);
     }
 
-    // 팔레트에 포함된 주문과 피킹 목록을 조합하여 응답 DTO를 생성한다
-    private PalletResponseDto buildDetail(Pallet pallet) {
-        List<PalletOrder> palletOrders = palletOrderRepository.findByPalletId(pallet.getId());
-        List<OrderResponseDto> orders = palletOrders.stream()
-                .map(po -> OrderResponseDto.from(po.getOrder())).collect(Collectors.toList());
-        return PalletResponseDto.from(pallet, orders, buildPickingList(palletOrders));
+    // 팔레트에서 빼면 주문은 입고 완료로 돌아간다. 이미 출고된 주문은 연결만 끊는다.
+    public PalletResponseDto removeOrder(Long palletId, Long orderId, Long ownerId) {
+        Pallet pallet = findActive(palletId, ownerId);
+        PalletOrder link = palletOrderRepository.findByPalletId(palletId).stream()
+                .filter(po -> po.getOrder().getId().equals(orderId)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("이 팔레트에 없는 주문입니다."));
+        OrderStatus status = link.getOrder().getStatus();
+        if (status != OrderStatus.OUTBOUND_COMPLETED && status != OrderStatus.SHIPPED) link.getOrder().setStatus(OrderStatus.INBOUND_COMPLETED);
+        palletOrderRepository.delete(link);
+        palletOrderRepository.flush();
+        return detail(pallet);
     }
 
-    // 팔레트 내 주문의 피킹 목록을 로케이션별로 구성한다 (재고 부족 시 경고 항목 추가)
-    private List<PickingItemDto> buildPickingList(List<PalletOrder> palletOrders) {
-        Map<Long, Integer> required = new HashMap<>();
-        Map<Long, Product> productMap = new HashMap<>();
-        for (PalletOrder po : palletOrders) {
-            for (OrderItem item : po.getOrder().getItems()) {
-                Long pid = item.getProduct().getId();
-                required.merge(pid, item.getQuantity(), Integer::sum);
-                productMap.put(pid, item.getProduct());
-            }
+    // 출고 확정: 담긴 주문의 재고를 자동으로 차감하고 주문과 팔레트를 출하 완료로 바꾼다
+    public PalletResponseDto ship(Long palletId, Long ownerId) {
+        Pallet pallet = findActive(palletId, ownerId);
+        Map<Long, Order> orders = new LinkedHashMap<>();
+        for (PalletOrder link : palletOrderRepository.findByPalletId(palletId)) {
+            Order order = link.getOrder();
+            if (order.getStatus() != OrderStatus.READY_TO_SHIP)
+                throw new IllegalStateException(order.getOrderNo() + " 주문이 출고 준비 상태가 아닙니다. 팔레트에서 빼고 다시 확인해 주세요. (현재: " + order.getStatus().getLabel() + ")");
+            orders.put(order.getId(), order);
         }
+        if (orders.isEmpty()) throw new IllegalStateException("팔레트에 담긴 주문이 없습니다.");
+        outboundService.deduct(orders, "PALLET", palletId);
+        orders.values().forEach(o -> o.setStatus(OrderStatus.SHIPPED));
+        pallet.setStatus(PalletStatus.SHIPPED);
+        pallet.setShippedAt(LocalDateTime.now());
+        return detail(pallet);
+    }
 
+    private PalletResponseDto detail(Pallet pallet) {
+        List<Order> orders = palletOrderRepository.findByPalletId(pallet.getId()).stream().map(PalletOrder::getOrder).collect(Collectors.toList());
+        return new PalletResponseDto(pallet, orders.stream().map(OrderResponseDto::from).collect(Collectors.toList()),
+                pallet.getStatus() == PalletStatus.SHIPPED ? shippedItems(pallet.getId()) : pickingList(orders));
+    }
+
+    // 상품마다 어느 로케이션에서 몇 개를 가져올지 정한다 (실제 차감과 같은 순서)
+    private List<PickingItemDto> pickingList(List<Order> orders) {
+        Map<Long, Integer> required = new TreeMap<>();
+        Map<Long, Product> products = new TreeMap<>();
+        orders.forEach(o -> o.getItems().forEach((OrderItem i) -> {
+            required.merge(i.getProduct().getId(), i.getQuantity(), Integer::sum);
+            products.put(i.getProduct().getId(), i.getProduct());
+        }));
         List<PickingItemDto> list = new ArrayList<>();
-        for (Map.Entry<Long, Integer> entry : required.entrySet()) {
-            Long productId = entry.getKey();
-            int remaining = entry.getValue();
-            Product product = productMap.get(productId);
+        required.forEach((productId, quantity) -> {
+            Product p = products.get(productId);
+            int remaining = quantity;
             for (Inventory inv : inventoryRepository.findByProduct_IdOrderByIdAsc(productId)) {
-                if (remaining <= 0) break;
-                if (inv.getQuantity() <= 0) continue;
                 int pick = Math.min(remaining, inv.getQuantity());
-                list.add(new PickingItemDto(product.getSku(), product.getName(),
-                        inv.getLocation().getCode(), inv.getLocation().getName(), pick));
+                if (pick <= 0) continue;
+                list.add(new PickingItemDto(p.getSku(), p.getName(), inv.getLocation().getCode(), inv.getLocation().getName(), pick));
                 remaining -= pick;
             }
-            if (remaining > 0)
-                list.add(new PickingItemDto(product.getSku(), product.getName(), "⚠ 재고 부족", "", remaining));
-        }
+            if (remaining > 0) list.add(new PickingItemDto(p.getSku(), p.getName(), "재고 부족", "", remaining));
+        });
         return list;
     }
 
-    // 팔레트를 조회하고 이미 출하된 경우 예외를 던진다
-    private Pallet findActivePallet(Long palletId) {
-        Pallet pallet = palletRepository.findById(palletId)
-                .orElseThrow(() -> new IllegalArgumentException("팔레트를 찾을 수 없습니다: " + palletId));
-        if (pallet.getStatus() == PalletStatus.SHIPPED)
-            throw new IllegalStateException("이미 출하된 팔레트입니다.");
+    private List<PickingItemDto> shippedItems(Long palletId) {
+        return inventoryLogRepository.findByReferenceTypeAndReferenceIdOrderByIdAsc("PALLET", palletId).stream()
+                .map((InventoryLog l) -> new PickingItemDto(l.getProduct().getSku(), l.getProduct().getName(),
+                        l.getLocation() != null ? l.getLocation().getCode() : "-", l.getLocation() != null ? l.getLocation().getName() : "", l.getQuantity()))
+                .collect(Collectors.toList());
+    }
+
+    private Pallet findOwned(Long id, Long ownerId) {
+        Pallet pallet = palletRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("팔레트를 찾을 수 없습니다."));
+        if (ownerId != null && (pallet.getAccount() == null || !ownerId.equals(pallet.getAccount().getId())))
+            throw new IllegalStateException("접근 권한이 없습니다.");
         return pallet;
+    }
+
+    private Pallet findActive(Long id, Long ownerId) {
+        Pallet pallet = findOwned(id, ownerId);
+        if (pallet.getStatus() == PalletStatus.SHIPPED) throw new IllegalStateException("이미 출하된 팔레트입니다.");
+        return pallet;
+    }
+
+    private String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 }

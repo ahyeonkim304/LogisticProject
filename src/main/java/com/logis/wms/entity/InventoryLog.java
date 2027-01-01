@@ -1,5 +1,6 @@
 package com.logis.wms.entity;
 
+import javax.persistence.*;
 import com.logis.wms.enums.MovementType;
 import java.time.LocalDateTime;
 import javax.persistence.Entity;
@@ -35,6 +36,8 @@ public class InventoryLog {
     private String referenceType;
 
     private Long referenceId;
+    @Column(length = 500)
+    private String memo;
 
     private LocalDateTime createdAt = LocalDateTime.now();
 }

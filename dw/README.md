@@ -56,3 +56,12 @@ python dw/etl.py --rebuild            # 저장된 원본으로 전체 다시 계
 python dw/report.py site/index.html   # 결과 페이지
 pytest dw/tests                       # 로컬 시험용 DB에서만 실행
 ```
+
+## 웹 화면에서 보기
+
+`/datamart` 메뉴에서 기간별·일별로 조회하고 PDF로 내려받는다. 화주는 자기 상품만, 관리자는 전체 또는 화주별로 본다.
+
+- `GET /api/datamart?from=2026-12-01&to=2026-12-31` (하루치는 from과 to를 같게)
+- `GET /api/datamart/pdf` (조건 같음)
+
+화주 계정 생성부터 데이터마트까지 전체 흐름은 `dw/tests/check_flow.py`가 실제 화면을 눌러 확인한다.

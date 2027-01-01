@@ -6,7 +6,8 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor
 public class StockAdjustRequestDto {
-    private String productSku;
+    private Long productId;
+    private Long locationId;
     private int quantity;
     private String reason;
 }

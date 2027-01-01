@@ -38,6 +38,13 @@ public class DataInitializer implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
+        createSampleData();
+        orderRepository.releaseReadyWithoutPallet();
+        int encrypted = accountService.encryptPlainPasswords();
+        if (encrypted > 0) log.info("비밀번호 {}건을 암호화했습니다.", encrypted);
+    }
+
+    private void createSampleData() {
         // 관리자 계정
         accountService.createInitialAdmin("admin", "admin1234");
 
@@ -48,8 +55,8 @@ public class DataInitializer implements ApplicationRunner {
         }
 
         // 클라이언트 계정 2개 생성
-        Account client1 = createAccount("client1", "client1234", "삼성물산", AccountRole.CLIENT);
-        Account client2 = createAccount("client2", "client1234", "LG전자", AccountRole.CLIENT);
+        Account client1 = createAccount("client1", "client1234", "샘플식품", AccountRole.CLIENT);
+        Account client2 = createAccount("client2", "client1234", "샘플가전", AccountRole.CLIENT);
 
         // 창고 구조: 창고 > 존 > 랙 > 빈
         Location wh1 = createLocation(null, "WH-001", "서울 물류창고", LocationType.WAREHOUSE, client1);
@@ -79,7 +86,7 @@ public class DataInitializer implements ApplicationRunner {
 
         // 주문 더미 데이터
         createOrder(client1, "ORD-20260801-001", "김철수", OrderStatus.ORDER_CREATED, p1, 2, p2, 3);
-        createOrder(client1, "ORD-20260801-002", "이영희", OrderStatus.READY_TO_SHIP, p2, 1, p3, 5);
+        createOrder(client1, "ORD-20260801-002", "이영희", OrderStatus.INBOUND_COMPLETED, p2, 1, p3, 5);
         createOrder(client1, "ORD-20260802-001", "박민준", OrderStatus.SHIPPED, p1, 1, p3, 2);
         createOrder(client1, "ORD-20260802-002", "최수진", OrderStatus.ORDER_HOLD, p2, 4, null, 0);
         createOrder(client1, "ORD-20260803-001", "정다은", OrderStatus.OUTBOUND_PENDING, p3, 3, null, 0);
@@ -97,7 +104,7 @@ public class DataInitializer implements ApplicationRunner {
         }
         Account a = new Account();
         a.setUsername(username);
-        a.setPassword(password);
+        a.setPassword(password); // 시작할 때 아래에서 한꺼번에 암호화한다
         a.setCompanyName(companyName);
         a.setRole(role);
         a.setStatus(AccountStatus.APPROVED);

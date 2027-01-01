@@ -3,45 +3,40 @@ package com.logis.wms.dto.product;
 import com.logis.wms.entity.Product;
 import lombok.Getter;
 
+import java.util.List;
+
 @Getter
 public class ProductResponseDto {
-
     private final Long id;
     private final Long accountId;
     private final String accountName;
     private final String sku;
     private final String name;
+    private final String category;
+    private final String unit;
+    private final String description;
     private final Integer safetyStock;
-    private int currentStock;
-    private long locationCount;
+    private final long currentStock;
+    private final long reserved;            // 아직 출고하지 않은 주문 수량
+    private final List<String> locations;   // 예: "B-1 50"
 
-    private ProductResponseDto(Product p) {
+    public ProductResponseDto(Product p, long currentStock, long reserved, List<String> locations) {
         this.id = p.getId();
         this.accountId = p.getAccount() != null ? p.getAccount().getId() : null;
-        this.accountName = p.getAccount() != null
-                ? (p.getAccount().getCompanyName() != null && !p.getAccount().getCompanyName().isBlank()
-                   ? p.getAccount().getCompanyName()
-                   : p.getAccount().getUsername())
-                : null;
+        this.accountName = p.getAccount() != null ? p.getAccount().getDisplayName() : null;
         this.sku = p.getSku();
         this.name = p.getName();
+        this.category = p.getCategory();
+        this.unit = p.getUnit();
+        this.description = p.getDescription();
         this.safetyStock = p.getSafetyStock() != null ? p.getSafetyStock() : 0;
+        this.currentStock = currentStock;
+        this.reserved = reserved;
+        this.locations = locations;
     }
 
-    public static ProductResponseDto of(Product p, int currentStock) {
-        ProductResponseDto dto = new ProductResponseDto(p);
-        dto.currentStock = currentStock;
-        return dto;
-    }
-
-    public static ProductResponseDto of(Product p, int currentStock, long locationCount) {
-        ProductResponseDto dto = new ProductResponseDto(p);
-        dto.currentStock = currentStock;
-        dto.locationCount = locationCount;
-        return dto;
-    }
-
-    public static ProductResponseDto of(Product p) {
-        return new ProductResponseDto(p);
+    // 새 주문에 쓸 수 있는 수량
+    public long getAvailable() {
+        return currentStock - reserved;
     }
 }

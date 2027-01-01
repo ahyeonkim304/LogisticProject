@@ -24,5 +24,5 @@ public class ProductRequestDto {
     private String description;
 
     @Min(value = 0, message = "안전 재고는 0 이상이어야 합니다.")
-    private Integer safetyStock = 0;
+    private Integer safetyStock;
 }

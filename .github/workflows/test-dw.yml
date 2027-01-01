@@ -54,7 +54,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r dw/requirements.txt
+      - run: pip install -q -r dw/requirements.txt playwright openpyxl && playwright install --with-deps chromium && sudo apt-get install -y -q fonts-noto-cjk
       - run: mvn -B -q -DskipTests package
       - name: 웹 실행
         run: |
@@ -62,5 +62,6 @@ jobs:
           for i in $(seq 1 60); do curl -fs localhost:9000/login > /dev/null && exit 0; sleep 2; done
           tail -50 app.log; exit 1
       - run: python dw/tests/check_web.py
+      - run: python dw/tests/check_flow.py
       - if: failure()
         run: tail -60 app.log

@@ -1,5 +1,7 @@
 package com.logis.wms.entity;
 
+import com.logis.auth.entity.Account;
+import javax.persistence.*;
 import com.logis.wms.enums.PalletStatus;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -28,6 +30,10 @@ public class Pallet {
     private String palletCode;
 
     private String name;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "account_id")
+    private Account account;   // 팔레트 하나에는 한 화주의 주문만 담는다
+    private LocalDateTime shippedAt;
 
     @Enumerated(EnumType.STRING)
     private PalletStatus status = PalletStatus.CREATED;

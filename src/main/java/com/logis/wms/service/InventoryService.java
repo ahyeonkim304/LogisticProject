@@ -1,226 +1,119 @@
 package com.logis.wms.service;
 
 import com.logis.wms.dto.inventory.InventoryLogDto;
-import com.logis.wms.dto.inventory.LocationInventoryDto;
 import com.logis.wms.dto.inventory.StockAddRequestDto;
 import com.logis.wms.dto.inventory.StockAdjustRequestDto;
-import com.logis.wms.dto.product.ProductResponseDto;
 import com.logis.wms.entity.Inventory;
 import com.logis.wms.entity.InventoryLog;
 import com.logis.wms.entity.Location;
 import com.logis.wms.entity.Product;
+import com.logis.wms.enums.LocationType;
 import com.logis.wms.enums.MovementType;
 import com.logis.wms.repository.InventoryLogRepository;
 import com.logis.wms.repository.InventoryRepository;
 import com.logis.wms.repository.LocationRepository;
-import com.logis.wms.repository.ProductRepository;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
 @Service
 @RequiredArgsConstructor
 @Transactional
 public class InventoryService {
 
+    private static final int KST = 9;
+    private static final int MAX_QUANTITY = 1_000_000;
+
     private final InventoryRepository inventoryRepository;
     private final InventoryLogRepository inventoryLogRepository;
-    private final ProductRepository productRepository;
     private final LocationRepository locationRepository;
+    private final ProductService productService;
 
-    // 지정 로케이션에 재고를 추가하고 INBOUND 타입 로그를 기록한다
-    public void addStock(Long productId, Long locationId, int quantity, String memo) {
-        if (quantity <= 0) throw new IllegalArgumentException("입고 수량은 1 이상이어야 합니다.");
-        Product product = findActiveProduct(productId);
-        Location location = locationRepository.findById(locationId)
-                .orElseThrow(() -> new IllegalArgumentException("로케이션을 찾을 수 없습니다: " + locationId));
-        validateAccountMatch(product, location);
+    // 상품을 로케이션에 처음 연결하고 시작 수량을 넣는다. 수량 0이면 연결만 한다.
+    public void registerStock(StockAddRequestDto dto, Long ownerId) {
+        Product product = productService.findOwned(dto.getProductId(), ownerId);
+        Location location = findBin(product, dto.getLocationId());
+        if (dto.getQuantity() < 0 || dto.getQuantity() > MAX_QUANTITY)
+            throw new IllegalArgumentException("수량은 0 이상 1,000,000 이하로 입력해 주세요.");
+        if (inventoryRepository.findByProduct_IdAndLocation_Id(product.getId(), location.getId()).isPresent())
+            throw new IllegalStateException("이미 연결된 로케이션입니다. 수량을 늘리려면 상품 입고를 이용해 주세요.");
+        inventoryRepository.save(newInventory(product, location, dto.getQuantity()));
+        if (dto.getQuantity() > 0) saveLog(product, location, MovementType.INBOUND, dto.getQuantity(), "INITIAL", dto.getMemo());
+    }
 
-        Inventory inventory = inventoryRepository
-                .findByProduct_IdAndLocation_Id(productId, locationId)
-                .orElseGet(() -> {
-                    Inventory inv = new Inventory();
-                    inv.setProduct(product);
-                    inv.setLocation(location);
-                    inv.setQuantity(0);
-                    return inv;
-                });
-        inventory.setQuantity(inventory.getQuantity() + quantity);
+    // 상품 입고: 로케이션 재고를 늘린다. 연결된 적이 없는 빈이면 새로 연결한다.
+    public void receive(StockAddRequestDto dto, Long ownerId) {
+        Product product = productService.findOwned(dto.getProductId(), ownerId);
+        Location location = findBin(product, dto.getLocationId());
+        if (dto.getQuantity() < 1 || dto.getQuantity() > MAX_QUANTITY)
+            throw new IllegalArgumentException("입고 수량은 1 이상 1,000,000 이하로 입력해 주세요.");
+        Inventory inventory = inventoryRepository.findByProduct_IdAndLocation_Id(product.getId(), location.getId())
+                .orElseGet(() -> newInventory(product, location, 0));
+        inventory.setQuantity(inventory.getQuantity() + dto.getQuantity());
         inventoryRepository.save(inventory);
+        saveLog(product, location, MovementType.INBOUND, dto.getQuantity(), "RECEIVING", dto.getMemo());
+    }
 
+    // 실사 결과나 파손처럼 입출고가 아닌 이유로 수량을 맞춘다
+    public void adjust(StockAdjustRequestDto dto, Long ownerId) {
+        Product product = productService.findOwned(dto.getProductId(), ownerId);
+        if (dto.getQuantity() == 0 || Math.abs(dto.getQuantity()) > MAX_QUANTITY)
+            throw new IllegalArgumentException("조정 수량은 0이 아닌 값으로 입력해 주세요.");
+        if (dto.getReason() == null || dto.getReason().isBlank()) throw new IllegalArgumentException("조정 사유를 입력해 주세요.");
+        if (dto.getLocationId() == null) throw new IllegalArgumentException("로케이션을 선택해 주세요.");
+        Inventory inventory = inventoryRepository.findByProduct_IdAndLocation_Id(product.getId(), dto.getLocationId())
+                .orElseThrow(() -> new IllegalStateException("이 로케이션에는 해당 상품이 연결되어 있지 않습니다."));
+        int next = inventory.getQuantity() + dto.getQuantity();
+        if (next < 0) throw new IllegalStateException("현재 수량(" + inventory.getQuantity() + "개)보다 많이 뺄 수 없습니다.");
+        inventory.setQuantity(next);
+        saveLog(product, inventory.getLocation(), MovementType.ADJUSTMENT, dto.getQuantity(), "ADJUST", dto.getReason());
+    }
+
+    // 재고 이력. 날짜는 한국 날짜로 받고, 저장된 UTC에 맞춰 조회한다.
+    @Transactional(readOnly = true)
+    public Page<InventoryLogDto> getHistory(String keyword, Long accountId, MovementType type, String reference,
+                                            LocalDate from, LocalDate to, Pageable pageable) {
+        String kw = keyword != null && !keyword.isBlank() ? "%" + keyword.trim().toUpperCase() + "%" : null;
+        LocalDateTime st = (from != null ? from : LocalDate.of(2000, 1, 1)).atStartOfDay().minusHours(KST);
+        LocalDateTime et = (to != null ? to.plusDays(1) : LocalDate.of(2100, 1, 1)).atStartOfDay().minusHours(KST);
+        return inventoryLogRepository.searchHistory(kw, accountId, type, reference, st, et, pageable).map(InventoryLogDto::from);
+    }
+
+    // 재고는 사용 중인 빈에만 넣고, 상품과 빈의 화주가 같아야 한다
+    private Location findBin(Product product, Long locationId) {
+        if (locationId == null) throw new IllegalArgumentException("로케이션을 선택해 주세요.");
+        Location location = locationRepository.findById(locationId)
+                .orElseThrow(() -> new IllegalArgumentException("로케이션을 찾을 수 없습니다."));
+        if (product.getAccount() == null) throw new IllegalStateException("화주가 없는 상품에는 재고를 넣을 수 없습니다.");
+        if (location.getAccount() == null || !product.getAccount().getId().equals(location.getAccount().getId()))
+            throw new IllegalStateException("상품과 로케이션의 화주가 다릅니다.");
+        if (location.getType() != LocationType.BIN) throw new IllegalStateException("재고는 빈(BIN)에만 넣을 수 있습니다.");
+        if (!Boolean.TRUE.equals(location.getActive())) throw new IllegalStateException("비활성 로케이션에는 재고를 넣을 수 없습니다.");
+        return location;
+    }
+
+    private Inventory newInventory(Product product, Location location, int quantity) {
+        Inventory inventory = new Inventory();
+        inventory.setProduct(product);
+        inventory.setLocation(location);
+        inventory.setQuantity(quantity);
+        return inventory;
+    }
+
+    private void saveLog(Product product, Location location, MovementType type, int quantity, String reference, String memo) {
         InventoryLog log = new InventoryLog();
         log.setProduct(product);
-        log.setType(MovementType.INBOUND);
-        log.setQuantity(quantity);
         log.setLocation(location);
-        log.setReferenceType("MANUAL");
+        log.setType(type);
+        log.setQuantity(quantity);
+        log.setReferenceType(reference);
+        log.setMemo(memo);
         log.setCreatedAt(LocalDateTime.now());
         inventoryLogRepository.save(log);
-    }
-
-    // 재고를 증감 조정하고 ADJUSTMENT 타입 로그를 기록한다 (음수 결과 시 예외)
-    public void adjustStock(Long productId, Long locationId, int quantity, String memo) {
-        Product product = findActiveProduct(productId);
-        Location location = locationRepository.findById(locationId)
-                .orElseThrow(() -> new IllegalArgumentException("로케이션을 찾을 수 없습니다: " + locationId));
-        validateAccountMatch(product, location);
-
-        Inventory inventory = inventoryRepository
-                .findByProduct_IdAndLocation_Id(productId, locationId)
-                .orElseGet(() -> {
-                    Inventory inv = new Inventory();
-                    inv.setProduct(product);
-                    inv.setLocation(location);
-                    inv.setQuantity(0);
-                    return inv;
-                });
-
-        int newQty = inventory.getQuantity() + quantity;
-        if (newQty < 0)
-            throw new IllegalStateException(String.format(
-                    "조정 후 재고가 음수가 됩니다. (현재: %d, 조정: %d, 로케이션: %s)",
-                    inventory.getQuantity(), quantity, location.getCode()));
-        inventory.setQuantity(newQty);
-        inventoryRepository.save(inventory);
-
-        InventoryLog log = new InventoryLog();
-        log.setProduct(product);
-        log.setType(MovementType.ADJUSTMENT);
-        log.setQuantity(quantity);
-        log.setLocation(location);
-        log.setReferenceType("MANUAL");
-        log.setCreatedAt(LocalDateTime.now());
-        inventoryLogRepository.save(log);
-    }
-
-    // 상품별 현재 재고 수량을 포함한 목록을 페이징 조회한다
-    @Transactional(readOnly = true)
-    public Page<ProductResponseDto> getInventoryList(String keyword, Long accountId, Pageable pageable) {
-        Page<Product> page;
-        if (accountId != null) {
-            page = (keyword != null && !keyword.isBlank())
-                    ? productRepository.searchByKeywordAndAccount(keyword.trim(), accountId, pageable)
-                    : productRepository.findByAccount_IdAndDeletedFalse(accountId, pageable);
-        } else {
-            page = (keyword != null && !keyword.isBlank())
-                    ? productRepository.searchByKeyword(keyword.trim(), pageable)
-                    : productRepository.findByDeletedFalse(pageable);
-        }
-        return page.map(p -> {
-            Long qty = inventoryRepository.sumQuantityByProductId(p.getId());
-            Long locCnt = inventoryRepository.countLocationsByProductId(p.getId());
-            return ProductResponseDto.of(p, qty != null ? qty.intValue() : 0, locCnt != null ? locCnt : 0L);
-        });
-    }
-
-    // 특정 상품의 로케이션별 재고 현황을 반환한다 (수량 0 제외)
-    @Transactional(readOnly = true)
-    public List<LocationInventoryDto> getInventoryByLocation(Long productId) {
-        return inventoryRepository.findByProduct_IdOrderByIdAsc(productId).stream()
-                .filter(i -> i.getQuantity() > 0)
-                .map(i -> new LocationInventoryDto(
-                        i.getLocation().getId(),
-                        i.getLocation().getCode(),
-                        i.getLocation().getName(),
-                        i.getLocation().getType(),
-                        i.getQuantity()))
-                .collect(Collectors.toList());
-    }
-
-    // 최근 30건의 입출고 로그를 최신순으로 반환한다
-    @Transactional(readOnly = true)
-    public List<InventoryLogDto> getRecentLogs() {
-        return inventoryLogRepository.findTop30ByOrderByCreatedAtDesc().stream()
-                .map(InventoryLogDto::from).collect(Collectors.toList());
-    }
-
-    // 키워드·날짜 범위로 입출고 이력을 페이징 조회한다
-    @Transactional(readOnly = true)
-    public Page<InventoryLogDto> getHistoryList(String keyword, Long accountId,
-                                                LocalDate startDate, LocalDate endDate,
-                                                Pageable pageable) {
-        String kw = (keyword != null && !keyword.isBlank())
-                ? "%" + keyword.trim().toUpperCase() + "%" : null;
-        LocalDateTime st = (startDate != null) ? startDate.atStartOfDay() : null;
-        LocalDateTime et = (endDate   != null) ? endDate.atTime(23, 59, 59) : null;
-        return inventoryLogRepository.searchHistory(kw, accountId, st, et, pageable)
-                .map(InventoryLogDto::from);
-    }
-
-    // SKU로 상품을 조회 후 재고를 추가한다; 로케이션 미지정 시 기존 재고 로케이션을 사용한다
-    public void addStockBySku(StockAddRequestDto dto) {
-        Product product = productRepository.findBySkuAndDeletedFalse(dto.getProductSku())
-                .orElseThrow(() -> new IllegalArgumentException("상품을 찾을 수 없습니다: " + dto.getProductSku()));
-
-        if (dto.getLocationId() != null) {
-            addStock(product.getId(), dto.getLocationId(), dto.getQuantity(), dto.getMemo());
-            return;
-        }
-
-        List<Inventory> inventories = inventoryRepository.findByProduct_IdOrderByIdAsc(product.getId());
-        Long locationId = inventories.isEmpty() ? null : inventories.get(0).getLocation().getId();
-        if (locationId == null) {
-            throw new IllegalArgumentException("로케이션을 지정하거나 기존 재고가 있어야 합니다.");
-        }
-        addStock(product.getId(), locationId, dto.getQuantity(), dto.getMemo());
-    }
-
-    // SKU로 재고를 조정한다; 증가는 첫 번째 로케이션에, 차감은 FIFO 순으로 적용한다
-    public void adjustStockBySku(StockAdjustRequestDto dto) {
-        Product product = productRepository.findBySkuAndDeletedFalse(dto.getProductSku())
-                .orElseThrow(() -> new IllegalArgumentException("상품을 찾을 수 없습니다: " + dto.getProductSku()));
-
-        List<Inventory> inventories = inventoryRepository.findByProduct_IdOrderByIdAsc(product.getId());
-        if (inventories.isEmpty()) {
-            throw new IllegalStateException("재고 기록이 없습니다: " + dto.getProductSku());
-        }
-
-        int remaining = dto.getQuantity();
-        if (remaining > 0) {
-            Long locationId = inventories.get(0).getLocation().getId();
-            adjustStock(product.getId(), locationId, remaining, dto.getReason());
-        } else {
-            for (Inventory inv : inventories) {
-                if (remaining >= 0) break;
-                int deduct = Math.max(remaining, -inv.getQuantity());
-                adjustStock(product.getId(), inv.getLocation().getId(), deduct, dto.getReason());
-                remaining -= deduct;
-            }
-            if (remaining < 0) {
-                throw new IllegalStateException("차감 수량이 총 재고를 초과합니다.");
-            }
-        }
-    }
-
-    // 여러 상품을 한 번에 입고 처리한다
-    public void bulkInbound(List<Long> productIds, List<Long> locationIds,
-                            List<Integer> quantities, List<String> memos) {
-        if (productIds == null || productIds.isEmpty())
-            throw new IllegalArgumentException("입고할 상품이 없습니다.");
-        for (int i = 0; i < productIds.size(); i++) {
-            String memo = (memos != null && i < memos.size()) ? memos.get(i) : null;
-            addStock(productIds.get(i), locationIds.get(i), quantities.get(i), memo);
-        }
-    }
-
-    // 삭제되지 않은 상품을 ID로 조회하고 없으면 예외를 던진다
-    private Product findActiveProduct(Long id) {
-        return productRepository.findById(id)
-                .filter(p -> Boolean.FALSE.equals(p.getDeleted()))
-                .orElseThrow(() -> new IllegalArgumentException("상품을 찾을 수 없습니다: " + id));
-    }
-
-    // 상품과 로케이션의 고객사가 다르면 예외를 던진다
-    private void validateAccountMatch(Product product, Location location) {
-        if (product.getAccount() != null && location.getAccount() != null
-                && !product.getAccount().getId().equals(location.getAccount().getId())) {
-            throw new IllegalStateException("상품과 로케이션의 고객사가 일치하지 않습니다.");
-        }
     }
 }

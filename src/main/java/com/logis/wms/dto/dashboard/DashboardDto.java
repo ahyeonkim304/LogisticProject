@@ -15,7 +15,6 @@ public class DashboardDto {
     private final long totalStock;
     private final long totalInbound;
     private final long totalOutbound;
-    private final List<InventoryLogDto> recentLogs;
 
     public long getOrderCount(OrderStatus status) {
         if (orderCountByStatus == null) return 0L;

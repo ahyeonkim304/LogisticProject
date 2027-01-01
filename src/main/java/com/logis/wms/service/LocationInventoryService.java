@@ -42,6 +42,7 @@ public class LocationInventoryService {
             node.setId(loc.getId());
             node.setCode(loc.getCode());
             node.setName(loc.getName());
+            node.setAccountName(loc.getAccount() != null ? loc.getAccount().getDisplayName() : null);
             node.setType(loc.getType().name());
             node.setTypeName(typeLabel(loc.getType()));
             node.setParentId(loc.getParent() != null ? loc.getParent().getId() : null);

@@ -11,6 +11,7 @@ public class LocationTreeNodeDto {
     private Long id;
     private String code;
     private String name;
+    private String accountName;
     private String type;
     private String typeName;
     private Long parentId;

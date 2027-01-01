@@ -1,5 +1,7 @@
 package com.logis.wms.entity;
 
+import javax.persistence.*;
+import java.time.LocalDateTime;
 import com.logis.auth.entity.Account;
 import com.logis.wms.enums.OrderStatus;
 import java.util.ArrayList;
@@ -42,6 +44,10 @@ public class Order {
     private OrderStatus prevStatus;
 
     private String customerName;
+    @Column(length = 500)
+    private String memo;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
 
     private Boolean deleted = false;
 
@@ -52,6 +58,16 @@ public class Order {
     @JoinColumn(name = "account_id")
     private Account account;
 
-    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
+    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OrderItem> items = new ArrayList<>();
+
+    @PrePersist
+    public void prePersist() {
+        createdAt = updatedAt = LocalDateTime.now();
+    }
+
+    @PreUpdate
+    public void preUpdate() {
+        updatedAt = LocalDateTime.now();
+    }
 }

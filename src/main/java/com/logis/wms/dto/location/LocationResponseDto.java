@@ -15,6 +15,8 @@ public class LocationResponseDto {
     private final Long parentId;
     private final String parentCode;
     private final boolean active;
+    private final Long accountId;
+    private final String accountName;
 
     private LocationResponseDto(Location loc) {
         this.id = loc.getId();
@@ -24,6 +26,8 @@ public class LocationResponseDto {
         this.typeName = typeLabel(loc.getType());
         this.parentId = loc.getParent() != null ? loc.getParent().getId() : null;
         this.parentCode = loc.getParent() != null ? loc.getParent().getCode() : null;
+        this.accountId = loc.getAccount() != null ? loc.getAccount().getId() : null;
+        this.accountName = loc.getAccount() != null ? loc.getAccount().getDisplayName() : null;
         this.active = Boolean.TRUE.equals(loc.getActive());
     }
 

@@ -19,6 +19,7 @@ public class InventoryLogDto {
     private final LocalDateTime createdAt;
     private final String locationCode;
     private final String accountName;
+    private final String memo;
 
     private InventoryLogDto(InventoryLog log) {
         this.id = log.getId();
@@ -29,7 +30,9 @@ public class InventoryLogDto {
         this.quantity = log.getQuantity();
         this.referenceType = log.getReferenceType();
         this.referenceId = log.getReferenceId();
-        this.createdAt = log.getCreatedAt();
+        // 가상 데이터(DW_SIM)만 처음부터 한국 시간으로 저장되어 있어 UTC로 맞춘다
+        this.createdAt = "DW_SIM".equals(log.getReferenceType()) ? log.getCreatedAt().minusHours(9) : log.getCreatedAt();
+        this.memo = log.getMemo();
         this.locationCode = log.getLocation() != null ? log.getLocation().getCode() : null;
         var acc = log.getProduct().getAccount();
         this.accountName = acc != null
@@ -49,16 +52,6 @@ public class InventoryLogDto {
             case OUTBOUND:   return "출고";
             case ADJUSTMENT: return "조정";
             default:         return type.name();
-        }
-    }
-
-    public String getTypeBadgeClass() {
-        if (type == null) return "badge-secondary";
-        switch (type) {
-            case INBOUND:    return "badge-inbound-done";
-            case OUTBOUND:   return "badge-outbound-done";
-            case ADJUSTMENT: return "badge-created";
-            default:         return "badge-secondary";
         }
     }
 }

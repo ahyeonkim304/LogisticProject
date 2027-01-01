@@ -2,11 +2,12 @@
 <html xmlns:th="http://www.thymeleaf.org" lang="ko">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>재고 데이터마트 - WMS</title>
   <link rel="stylesheet" th:href="@{/css/style.css}">
   <style>
     .mart-note { font-size: 13px; color: var(--text-secondary); margin-bottom: 16px; line-height: 1.6; }
-    .mart-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+    .mart-tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-bottom: 16px; }
     .mart-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
     .mart-tile span { font-size: 12px; color: var(--text-secondary); }
     .mart-tile b { display: block; font-size: 24px; line-height: 1.4; color: var(--text-base); }
@@ -32,7 +33,14 @@
     <div class="content-body mart-page">
       <div id="toast-container" class="alert-container"></div>
       <header class="page-header"><h1 class="page-title">재고 데이터마트</h1>
-        <select id="owner" class="form-control" style="width:200px" aria-label="화주" hidden></select></header>
+        <button class="btn btn-primary" id="pdf" onclick="downloadPdf()" disabled>PDF 다운로드</button></header>
+      <div class="card"><div class="filter-bar">
+        <select id="owner" class="form-control" aria-label="화주" onchange="load()" hidden></select>
+        <select id="mode" class="form-control" aria-label="조회 방식" onchange="changeMode()"><option value="range">기간별</option><option value="day">일별</option></select>
+        <span id="range-box" class="btn-row"><input id="from" class="form-control" type="date" aria-label="시작일" onchange="load()"><span>~</span><input id="to" class="form-control" type="date" aria-label="종료일" onchange="load()">
+          <button class="btn btn-sm btn-secondary" onclick="recent(7)">최근 7일</button><button class="btn btn-sm btn-secondary" onclick="recent(30)">최근 30일</button></span>
+        <span id="day-box" class="btn-row" hidden><button class="btn btn-sm btn-secondary" aria-label="이전 날" onclick="moveDay(-1)">◀</button><input id="day" class="form-control" type="date" aria-label="날짜" onchange="load()"><button class="btn btn-sm btn-secondary" aria-label="다음 날" onclick="moveDay(1)">▶</button></span>
+      </div></div>
       <div id="mart"><p class="mart-note">불러오는 중...</p></div>
     </div>
   </div>
@@ -61,19 +69,19 @@ function chart(flow) {
   const peak = Math.max(1, ...flow.flatMap(f => [Number(f.inbound), Number(f.outbound)]));
   const step = [50, 100, 200, 500, 1000, 2000, 5000].find(s => peak / s <= 5) || 10000;
   const max = Math.ceil(peak / step) * step;
-  const k = (H - B - T) / max, slot = (W - L) / flow.length, bw = Math.min(12, (slot - 8) / 2);
+  const k = (H - B - T) / max, slot = (W - L) / flow.length, gap = slot > 8 ? 2 : 0, bw = Math.min(12, slot * .35), every = Math.ceil(flow.length / 7);
   let s = '';
   for (let v = 0; v <= max; v += step) {
     const y = H - B - v * k;
     s += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--border)"/><text x="${L - 8}" y="${y + 4}" text-anchor="end">${n(v)}</text>`;
   }
   flow.forEach((f, i) => {
-    const x = L + i * slot + (slot - 2 * bw - 2) / 2;
+    const x = L + i * slot + (slot - 2 * bw - gap) / 2;
     ['inbound', 'outbound'].forEach((key, j) => {
-      const h = Number(f[key]) * k, r = Math.min(3, h), bx = x + j * (bw + 2);
+      const h = Number(f[key]) * k, r = Math.min(3, h, bw / 2), bx = x + j * (bw + gap);
       if (h > 0) s += `<path fill="${COLOR[key]}" d="M${bx} ${H - B}V${H - B - h + r}q0 -${r} ${r} -${r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${H - B}z"/>`;
     });
-    if ((flow.length - 1 - i) % 5 === 0) {
+    if ((flow.length - 1 - i) % every === 0) {
       const [, m, d] = f.base_date.split('-');
       s += `<text x="${L + (i + .5) * slot}" y="${H - 6}" text-anchor="middle">${+m}/${+d}</text>`;
     }
@@ -82,58 +90,93 @@ function chart(flow) {
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="날짜별 입고와 출고 수량">${s}</svg>`;
 }
 
+const signed = v => (Number(v) > 0 ? '+' : '') + n(v);
+const sum = (rows, key) => rows.reduce((a, r) => a + Number(r[key]), 0);
+
 function render(d) {
   const el = document.getElementById('mart');
-  if (!d.baseDate || !d.stock.length) {
+  document.getElementById('pdf').disabled = !d.baseDate;
+  if (!d.baseDate) {
     el.innerHTML = `<div class="card"><div class="empty-state"><div class="empty-state-text">아직 만들어진 데이터가 없습니다</div>
       <div class="empty-state-sub">웹에서 입고하거나 출고하면 다음 날 새벽에 모아 여기에 보여줍니다.</div></div></div>`;
     return;
   }
-  const last = d.flow[d.flow.length - 1];
-  const low = d.stock.filter(s => s.status !== '정상').length;
+  const day = d.from === d.to, low = d.stock.filter(s => s.status !== '정상').length;
   const tiles = [
-    ['전체 재고', n(d.stock.reduce((a, s) => a + s.closing_qty, 0))],
-    ['부족·주의 상품', `${low} / ${d.stock.length}`],
-    ['마지막 날 출고', n(last.outbound)],
-    ['30일 재고 불일치', `${d.mismatches.length}건`],
-  ];
+    ['마감 재고', n(sum(d.stock, 'closing_qty'))], ['입고', n(sum(d.flow, 'inbound'))], ['출고', n(sum(d.flow, 'outbound'))], ['조정', signed(sum(d.flow, 'adjust'))],
+    ['부족·주의 상품', `${low} / ${d.stock.length}`], ['재고 불일치', `${d.mismatches.length}건`]];
   const legend = `<span class="mart-legend"><i style="background:${COLOR.inbound}"></i>입고<i style="background:${COLOR.outbound}"></i>출고</span>`;
   el.innerHTML = `
-    <p class="mart-note">${d.baseDate} 마감 기준입니다. 매일 새벽 재고와 입출고 이력을 모아 자동으로 만듭니다. 오늘 입출고는 내일 보입니다.</p>
+    <p class="mart-note">${day ? `${d.to} 하루 결과입니다.` : `${d.from}부터 ${d.to}까지의 결과입니다.`} 매일 새벽 전날 마감 재고와 입출고 이력을 모아 자동으로 만듭니다. 조회할 수 있는 날짜는 ${d.firstDate} ~ ${d.lastDate}입니다.</p>
     <div class="mart-tiles">${tiles.map(([a, b]) => `<div class="mart-tile"><span>${a}</span><b>${b}</b></div>`).join('')}</div>
-    ${card('먼저 확인할 상품', '안전재고보다 적으면 부족, 최근 7일 출고 속도로 3일을 못 버티면 주의', table(
-      ['상품', '화주', '상태', '현재 재고', '안전재고', '하루 평균 출고', '남은 일수'],
+    ${card('상품별 재고', '기초 + 입고 − 출고 ± 조정 = 마감. 안전재고보다 적으면 부족, 최근 7일 출고 속도로 3일을 못 버티면 주의', d.stock.length ? table(
+      ['상품', '화주', '상태', '기초', '입고', '출고', '조정', '마감', '안전재고', '남은 일수'],
       d.stock.map(s => [`${escHtml(s.name)} <span class="mart-help">${escHtml(s.sku)}</span>`, escHtml(s.owner_name), `<span class="badge ${STATUS_BADGE[s.status] || ''}">${escHtml(s.status)}</span>`,
-        n(s.closing_qty), n(s.safety_stock), n(s.avg_outbound), n(s.days_of_supply)]), 3))}
-    <section class="card"><div class="card-header"><span class="card-title">최근 30일 입고와 출고</span><span class="mart-help">${legend}</span></div>
+        n(s.opening_qty), n(s.inbound), n(s.outbound), signed(s.adjust), `<b>${n(s.closing_qty)}</b>`, n(s.safety_stock), n(s.days_of_supply)]), 3) : '<p class="empty-cell">이 날짜에는 상품이 없습니다.</p>')}
+    ${day || !d.flow.length ? '' : `<section class="card"><div class="card-header"><span class="card-title">날짜별 입고와 출고</span><span class="mart-help">${legend}</span></div>
       <div class="card-body-padded mart-chart">${chart(d.flow)}</div>
-      <details><summary>날짜별 수량 표로 보기</summary>${table(['날짜', '입고', '출고'], d.flow.slice().reverse().map(f => [f.base_date, n(f.inbound), n(f.outbound)]), 1)}</details></section>
+      ${table(['날짜', '기초', '입고', '출고', '조정', '마감', ''], d.flow.slice().reverse().map(f => [f.base_date, n(f.opening), n(f.inbound), n(f.outbound), signed(f.adjust), n(f.closing), btn('하루 보기', `openDay('${f.base_date}')`)]), 1)}</section>`}
     ${card('재고가 맞지 않은 상품', '이력으로 계산한 재고와 실제 재고를 비교한 결과', d.mismatches.length ? table(
       ['날짜', '상품', '화주', '이력으로 계산한 재고', '실제 재고', '차이'],
-      d.mismatches.map(m => [m.base_date, escHtml(m.name), escHtml(m.owner_name), n(m.expected_qty), n(m.actual_qty), (m.diff_qty > 0 ? '+' : '') + n(m.diff_qty)]), 3)
-      : '<p class="mart-note" style="padding:16px 20px;margin:0">최근 30일 동안 불일치가 없습니다.</p>')}
+      d.mismatches.map(m => [m.base_date, escHtml(m.name), escHtml(m.owner_name), n(m.expected_qty), n(m.actual_qty), signed(m.diff_qty)]), 3)
+      : '<p class="empty-cell">불일치가 없습니다.</p>')}
     ${card('실행 기록', '최근 7회', table(['기준일', '결과', '실행 시각'],
       d.runs.map(r => [r.base_date, r.status === 'SUCCESS' ? '성공' : '실패', r.finished_at]), 2))}`;
 }
 
-const ownerEl = document.getElementById('owner');
+let data = null;
+const dayMode = () => val('mode') === 'day';
+const addDays = (date, days) => { const d = new Date(date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 
+function params() {
+  const p = new URLSearchParams();
+  if (val('owner')) p.set('accountId', val('owner'));
+  const from = dayMode() ? val('day') : val('from'), to = dayMode() ? val('day') : val('to');
+  if (from) p.set('from', from);
+  if (to) p.set('to', to);
+  return p;
+}
 async function load() {
   try {
-    const d = await apiFetch('GET', '/datamart' + (ownerEl.value ? `?accountId=${ownerEl.value}` : ''));
+    const d = await apiFetch('GET', '/datamart?' + params());
     if (!d) return;
-    if (d.owners && ownerEl.hidden) {
-      ownerEl.innerHTML = '<option value="">전체 화주</option>'
-        + d.owners.map(o => `<option value="${o.account_id}">${escHtml(o.owner_name)}</option>`).join('');
-      ownerEl.hidden = false;
+    data = d;
+    if (d.owners && $('owner').hidden) {
+      $('owner').innerHTML = options(d.owners, o => o.account_id, o => o.owner_name, '전체 화주');
+      $('owner').hidden = false;
+    }
+    if (d.baseDate) {
+      ['from', 'to', 'day'].forEach(id => { $(id).min = d.firstDate; $(id).max = d.lastDate; });
+      if (dayMode()) setVal('day', d.to); else { setVal('from', d.from); setVal('to', d.to); }
     }
     render(d);
-  } catch (e) {
-    document.getElementById('mart').innerHTML = '<p class="mart-note">불러오지 못했습니다. 잠시 후 새로고침해 주세요.</p>';
-    showToast(e.message, 'error');
-  }
+  } catch (e) { showError(e); }
 }
-ownerEl.addEventListener('change', load);
+function changeMode() {
+  $('range-box').hidden = dayMode(); $('day-box').hidden = !dayMode();
+  if (dayMode() && !val('day')) setVal('day', data?.lastDate);
+  load();
+}
+function recent(days) { if (data?.baseDate) { setVal('to', data.lastDate); setVal('from', addDays(data.lastDate, 1 - days)); load(); } }
+function moveDay(step) {
+  const next = addDays(val('day'), step);
+  if (next < data.firstDate || next > data.lastDate) return showToast('조회할 수 있는 마지막 날짜입니다.', 'error');
+  setVal('day', next); load();
+}
+function openDay(date) { setVal('mode', 'day'); setVal('day', date); changeMode(); scrollTo(0, 0); }
+
+async function downloadPdf() {
+  const b = $('pdf'); b.disabled = true; b.textContent = '만드는 중...';
+  try {
+    const res = await fetch('/api/datamart/pdf?' + params());
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || 'PDF를 만들지 못했습니다.');
+    const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition'))?.[1] || 'datamart.pdf');
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await res.blob()), download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch (e) { showError(e); }
+  b.disabled = false; b.textContent = 'PDF 다운로드';
+}
 load();
 </script>
 </body>

@@ -2,26 +2,9 @@
 <html xmlns:th="http://www.thymeleaf.org" lang="ko">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>주문 관리 - WMS</title>
   <link rel="stylesheet" th:href="@{/css/style.css}">
-  <style>
-    .order-item-row {
-      display: grid;
-      grid-template-columns: 1fr auto auto;
-      gap: 8px;
-      align-items: center;
-      padding: 10px 12px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      margin-bottom: 6px;
-    }
-    .order-item-row .item-info { min-width: 0; }
-    .order-item-row .item-sku  { font-size: 12px; font-weight: 600; color: var(--accent); font-family: monospace; }
-    .order-item-row .item-name { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .order-item-row .item-qty  { width: 72px; }
-    #item-list-empty { font-size: 13px; color: var(--text-muted); text-align: center; padding: 16px; border: 1px dashed var(--border-mid); border-radius: var(--radius-sm); }
-  </style>
 </head>
 <body>
 <div class="app-layout">
@@ -31,307 +14,104 @@
       <div id="toast-container" class="alert-container"></div>
       <header class="page-header">
         <h1 class="page-title">주문 관리</h1>
-        <div style="display:flex;gap:8px">
-          <button class="btn btn-secondary" onclick="document.getElementById('excel-input').click()">📥 엑셀 업로드</button>
-          <input id="excel-input" type="file" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel(this)">
-          <button class="btn btn-primary" onclick="openPanel('create')">+ 주문 등록</button>
-        </div>
+        <div class="btn-row"><a class="btn btn-secondary" href="/api/orders/template">엑셀 양식</a><button class="btn btn-secondary" onclick="openUpload()">엑셀 업로드</button><button class="btn btn-primary" onclick="openForm()">+ 주문 등록</button></div>
       </header>
-
-      <div class="card">
-        <div class="tab-bar" style="padding:0 20px">
-          <button class="tab-btn active" onclick="setTab('',this)">전체</button>
-          <button class="tab-btn" onclick="setTab('ORDER_CREATED',this)">주문 생성</button>
-          <button class="tab-btn" onclick="setTab('ORDER_HOLD',this)">보류</button>
-          <button class="tab-btn" onclick="setTab('INBOUND_PENDING',this)">입고 대기</button>
-          <button class="tab-btn" onclick="setTab('INBOUND_COMPLETED',this)">입고 완료</button>
-          <button class="tab-btn" onclick="setTab('OUTBOUND_PENDING',this)">출고 대기</button>
-          <button class="tab-btn" onclick="setTab('OUTBOUND_COMPLETED',this)">출고 완료</button>
-          <button class="tab-btn" onclick="setTab('SHIPPED',this)">출하 완료</button>
-        </div>
-        <div class="filter-bar">
-          <input id="filter-kw" class="form-control" placeholder="주문번호/고객명 검색" style="width:220px">
-          <button class="btn btn-secondary btn-sm" onclick="load(0)">검색</button>
-          <button class="btn btn-ghost btn-sm" onclick="resetFilter()">초기화</button>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>주문번호</th><th>고객명</th><th>상품(건수)</th><th>상태</th><th>관리</th></tr></thead>
-            <tbody id="order-body"><tr><td colspan="5" class="text-center text-muted" style="padding:40px">로딩 중...</td></tr></tbody>
-          </table>
-          <div id="empty-area" style="display:none;flex:1"></div>
-        </div>
-        <div id="pagination"></div>
-      </div>
+<div id="upload-result" class="card" hidden></div><div class="card"><div class="tab-bar"><button class="tab-btn active" onclick="setTab('', this)">전체</button><button class="tab-btn" onclick="setTab('INBOUND_PENDING,ORDER_CREATED', this)">입고 대기</button><button class="tab-btn" onclick="setTab('INBOUND_COMPLETED', this)">입고 완료</button><button class="tab-btn" onclick="setTab('READY_TO_SHIP', this)">출고 준비</button><button class="tab-btn" onclick="setTab('OUTBOUND_PENDING', this)">출고 대기</button><button class="tab-btn" onclick="setTab('OUTBOUND_COMPLETED', this)">출고 완료</button><button class="tab-btn" onclick="setTab('SHIPPED', this)">출하 완료</button><button class="tab-btn" onclick="setTab('ORDER_HOLD,INBOUND_HOLD,OUTBOUND_HOLD', this)">보류</button></div><div class="filter-bar"><select id="filter-shipper" data-shipper="filter" class="form-control admin-only" aria-label="화주" onchange="load(0)"></select><input id="filter-kw" class="form-control" placeholder="주문번호 또는 고객명" onkeydown="if(event.key==='Enter')load(0)"><button class="btn btn-secondary btn-sm" onclick="load(0)">검색</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>주문번호</th><th class="admin-only">화주</th><th>고객명</th><th>상품</th><th class="num">총 수량</th><th>상태</th><th>등록일</th><th>관리</th></tr></thead><tbody id="list-body"><tr><td colspan="8" class="empty-cell">불러오는 중...</td></tr></tbody></table></div><div id="pagination"></div></div>
     </div>
   </div>
 </div>
 
-<!-- 드로어 배경 -->
-<div class="drawer-backdrop" id="drawer-backdrop" onclick="closePanel()"></div>
-
-<!-- 등록 / 수정 드로어 -->
+<div class="drawer-backdrop" id="drawer-backdrop" onclick="closeDrawer()"></div>
 <div class="drawer" id="side-panel">
-  <div class="drawer-header">
-    <h3 id="panel-title">주문 등록</h3>
-    <button class="drawer-close" onclick="closePanel()">✕</button>
-  </div>
-  <div class="drawer-body">
-
-    <!-- ── 등록 모드: 다중 SKU 선택 ── -->
-    <div id="create-form">
-      <div class="form-group">
-        <label class="form-label">SKU 선택</label>
-        <div style="display:flex;gap:6px">
-          <select id="sku-select" class="form-control" style="flex:1">
-            <option value="">SKU를 선택하세요</option>
-          </select>
-          <input id="item-qty" class="form-control" type="number" min="1" value="1" style="width:72px" placeholder="수량">
-          <button class="btn btn-secondary" onclick="addItem()" style="white-space:nowrap">추가</button>
-        </div>
-      </div>
-
-      <div style="margin-bottom:16px">
-        <div style="font-size:12px;font-weight:600;color:var(--color-muted);margin-bottom:6px">추가된 상품</div>
-        <div id="item-list">
-          <div id="item-list-empty">추가된 상품이 없습니다.</div>
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">메모</label>
-        <textarea id="p-memo-create" class="form-control" rows="3" placeholder="공통 메모 (선택)"></textarea>
-      </div>
-    </div>
-
-    <!-- ── 수정 모드: 단일 SKU ── -->
-    <div id="edit-form" style="display:none">
-      <div class="form-group">
-        <label class="form-label">SKU</label>
-        <input id="p-sku-edit" class="form-control" disabled>
-      </div>
-      <div class="form-group">
-        <label class="form-label">수량 <span class="text-danger">*</span></label>
-        <input id="p-qty-edit" class="form-control" type="number" min="1">
-      </div>
-      <div class="form-group">
-        <label class="form-label">메모</label>
-        <textarea id="p-memo-edit" class="form-control" rows="3"></textarea>
-      </div>
-    </div>
-
-  </div>
-  <div class="drawer-footer">
-    <button class="btn btn-secondary" onclick="closePanel()">취소</button>
-    <button class="btn btn-primary" onclick="submitPanel()">저장</button>
-  </div>
+  <div class="drawer-header"><h3 id="panel-title"></h3><button class="drawer-close" aria-label="닫기" onclick="closeDrawer()">✕</button></div>
+  <div class="drawer-body"><div class="form-group admin-only"><label class="form-label" for="p-shipper">화주 <span class="text-danger">*</span></label><select id="p-shipper" data-shipper="form" class="form-control" onchange="changeShipper()"></select></div><div id="order-fields"><div class="form-group" id="p-customer-group"><label class="form-label" for="p-customer">고객명 <span class="text-danger">*</span></label><input id="p-customer" class="form-control" maxlength="100"></div><div class="form-group"><label class="form-label" for="p-product">상품 <span class="text-danger">*</span></label><div class="btn-row"><select id="p-product" class="form-control" style="flex:1;min-width:0"></select><input id="p-qty" class="form-control" type="number" min="1" value="1" aria-label="수량" style="width:84px" onkeydown="if(event.key==='Enter')addItem()"><button class="btn btn-secondary" onclick="addItem()">추가</button></div><p class="form-help">가용재고 = 현재고 − 아직 출고하지 않은 주문 수량</p></div><div id="item-list"></div><div class="form-group" id="p-memo-group"><label class="form-label" for="p-memo">메모</label><textarea id="p-memo" class="form-control" rows="3" maxlength="500"></textarea></div></div><div class="form-group" id="p-file-group"><label class="form-label" for="p-file">엑셀 파일 <span class="text-danger">*</span></label><input id="p-file" class="form-control" type="file" accept=".xlsx,.xls"><p class="form-help">한 행이 주문 한 건입니다. 열 순서: 고객명, SKU, 수량, 메모</p></div></div>
+  <div class="drawer-footer"><button class="btn btn-secondary" onclick="closeDrawer()">취소</button><button class="btn btn-primary" id="panel-submit" onclick="submitPanel()">저장</button></div>
 </div>
-
 <script th:src="@{/js/app.js}"></script>
 <script>
-let currentPage = 0, currentSize = 20, currentStatus = '', editingId = null;
-let allProducts = [], orderItems = [];
+let status = '', rows = [], products = [], items = [], editing = null, uploading = false;
 
-/* ── 상품 목록 초기 로드 ── */
+function setTab(value, el) { status = value; activateTab(el); load(0); }
+async function load(page = 0) {
+  const data = await fetchPage(`/orders?status=${status}&keyword=${encodeURIComponent(val('filter-kw'))}${shipperParam()}`, page);
+  if (!data) return;
+  rows = data.content;
+  fillTable(rows, r => [`<code>${escHtml(r.orderNo)}</code>`, { admin: orDash(r.accountName) }, orDash(r.customerName), itemSummary(r), { num: totalQty(r).toLocaleString() },
+    statusBadge(r.status) + (r.holdReason ? `<div class="form-help">${escHtml(r.holdReason)}</div>` : ''), fmtDate(r.createdAt), buttons(r)], '조회된 주문이 없습니다.');
+}
+function buttons(r) {
+  const b = [], s = r.status;
+  if (s === 'ORDER_CREATED') b.push(btn('접수', `act(${r.id},'/inbound','start','접수되었습니다.')`, 'primary'));
+  if (['ORDER_CREATED', 'INBOUND_PENDING'].includes(s)) b.push(btn('수정', `openForm(${r.id})`));
+  if (['ORDER_CREATED', 'INBOUND_PENDING', 'INBOUND_COMPLETED'].includes(s)) b.push(btn('보류', `holdOrder(${r.id},'/orders')`));
+  if (s.endsWith('_HOLD')) b.push(btn('재개', `act(${r.id},'${{ ORDER_HOLD: '/orders', INBOUND_HOLD: '/inbound', OUTBOUND_HOLD: '/outbound' }[s]}','resume','재개되었습니다.')`, 'primary'));
+  if (['ORDER_CREATED', 'INBOUND_PENDING'].includes(s)) b.push(btn('삭제', `removeRow(${r.id})`, 'danger'));
+  return b.length ? `<div class="btn-row">${b.join('')}</div>` : '-';
+}
+function removeRow(id) {
+  if (confirm('이 주문을 삭제할까요?')) run(() => apiFetch('DELETE', `/orders/${id}`), '삭제되었습니다.', () => load(currentPage));
+}
+
+function toggleForm(upload) {
+  uploading = upload;
+  $('order-fields').hidden = upload; $('p-file-group').hidden = !upload;
+  $('p-shipper').disabled = !!editing;
+}
+function openUpload() {
+  editing = null; toggleForm(true);
+  setVal('p-shipper', shipperId()); $('p-file').value = '';
+  openDrawer('엑셀 업로드', '업로드');
+}
+async function openForm(id) {
+  editing = id ? rows.find(r => r.id === id) : null; toggleForm(false);
+  setVal('p-shipper', editing ? editing.accountId : shipperId());
+  setVal('p-customer', editing?.customerName); setVal('p-memo', editing?.memo); setVal('p-qty', 1);
+  await loadProducts();
+  items = (editing?.items || []).map(i => ({ productId: i.productId, sku: i.productSku, name: i.productName, quantity: i.quantity }));
+  renderItems();
+  openDrawer(editing ? '주문 수정' : '주문 등록');
+}
+async function changeShipper() { if (!uploading) { items = []; renderItems(); await loadProducts(); } }
 async function loadProducts() {
-  try {
-    const list = await apiFetch('GET', '/products/all');
-    allProducts = Array.isArray(list) ? list : (list.content ?? []);
-    const sel = document.getElementById('sku-select');
-    sel.innerHTML = '<option value="">SKU를 선택하세요</option>' +
-      allProducts.map(p => `<option value="${escHtml(p.sku)}">${escHtml(p.sku)} — ${escHtml(p.name)}</option>`).join('');
-  } catch (e) { /* 상품 로딩 실패 시 무시 */ }
+  products = IS_ADMIN && !val('p-shipper') ? [] : await apiFetch('GET', `/products/all?accountId=${val('p-shipper')}`).catch(showError) || [];
+  fillSelect('p-product', products, p => p.id, p => `${p.sku} · ${p.name} (가용 ${p.available.toLocaleString()})`, IS_ADMIN && !val('p-shipper') ? '화주를 먼저 선택하세요' : '상품을 선택하세요');
 }
-
-/* ── 탭 ── */
-function setTab(status, el) {
-  currentStatus = status;
-  document.querySelectorAll('.tab-bar .tab-btn').forEach(b => b.classList.remove('active'));
-  el.classList.add('active');
-  load(0);
-}
-
-/* ── 드로어 열기/닫기 ── */
-function openPanel(mode, r) {
-  editingId = mode === 'edit' ? r.id : null;
-  document.getElementById('panel-title').textContent = mode === 'edit' ? '주문 수정' : '주문 등록';
-  document.getElementById('create-form').style.display = mode === 'create' ? '' : 'none';
-  document.getElementById('edit-form').style.display   = mode === 'edit'   ? '' : 'none';
-
-  if (mode === 'edit') {
-    document.getElementById('p-sku-edit').value  = r.productSku || '';
-    document.getElementById('p-qty-edit').value  = r.quantity || '';
-    document.getElementById('p-memo-edit').value = r.memo || '';
-  } else {
-    orderItems = [];
-    document.getElementById('item-qty').value = 1;
-    document.getElementById('sku-select').selectedIndex = 0;
-    document.getElementById('p-memo-create').value = '';
-    renderItems();
-  }
-  document.getElementById('side-panel').classList.add('open');
-  document.getElementById('drawer-backdrop').classList.add('open');
-}
-
-function closePanel() {
-  document.getElementById('side-panel').classList.remove('open');
-  document.getElementById('drawer-backdrop').classList.remove('open');
-  editingId = null;
-}
-
-/* ── 다중 SKU 관리 ── */
 function addItem() {
-  const sku = document.getElementById('sku-select').value;
-  const qty = parseInt(document.getElementById('item-qty').value);
-  if (!sku) { showToast('SKU를 선택하세요.', 'error'); return; }
-  if (!qty || qty < 1) { showToast('수량을 1 이상 입력하세요.', 'error'); return; }
-  if (orderItems.find(i => i.sku === sku)) { showToast('이미 추가된 SKU입니다.', 'error'); return; }
-  const product = allProducts.find(p => p.sku === sku);
-  orderItems.push({ sku, productId: product ? product.id : null, productName: product ? product.name : sku, quantity: qty });
-  document.getElementById('sku-select').selectedIndex = 0;
-  document.getElementById('item-qty').value = 1;
-  renderItems();
+  const p = products.find(x => x.id == val('p-product')), quantity = parseInt(val('p-qty'), 10);
+  if (!p) return showToast('상품을 선택해 주세요.', 'error');
+  if (!(quantity > 0)) return showToast('수량을 1 이상 입력해 주세요.', 'error');
+  if (items.some(i => i.productId === p.id)) return showToast('이미 담은 상품입니다. 목록에서 수량을 바꿔 주세요.', 'error');
+  items.push({ productId: p.id, sku: p.sku, name: p.name, quantity });
+  setVal('p-product', ''); setVal('p-qty', 1); renderItems();
 }
-
-function updateQty(sku, qty) {
-  const item = orderItems.find(i => i.sku === sku);
-  if (item) item.quantity = parseInt(qty) || 1;
-}
-
-function removeItem(sku) {
-  orderItems = orderItems.filter(i => i.sku !== sku);
-  renderItems();
-}
-
 function renderItems() {
-  const list = document.getElementById('item-list');
-  if (!orderItems.length) {
-    list.innerHTML = '<div id="item-list-empty">추가된 상품이 없습니다.</div>';
-    return;
-  }
-  list.innerHTML = orderItems.map(item => `
-    <div class="order-item-row">
-      <div class="item-info">
-        <div class="item-sku">${escHtml(item.sku)}</div>
-        <div class="item-name">${escHtml(item.productName)}</div>
-      </div>
-      <input class="form-control item-qty" type="number" min="1" value="${item.quantity}"
-        onchange="updateQty('${escHtml(item.sku)}', this.value)">
-      <button class="btn btn-xs btn-danger" onclick="removeItem('${escHtml(item.sku)}')">✕</button>
-    </div>`).join('');
+  $('item-list').innerHTML = items.map((i, n) => `<div class="item-row"><div><code>${escHtml(i.sku)}</code><div>${escHtml(i.name)}</div></div>
+    <input class="form-control" type="number" min="1" aria-label="수량" value="${i.quantity}" onchange="items[${n}].quantity = parseInt(this.value, 10)">
+    ${btn('빼기', `items.splice(${n},1);renderItems()`)}</div>`).join('') || '<p class="item-empty">담은 상품이 없습니다.</p>';
 }
-
-/* ── 저장 ── */
-async function submitPanel() {
-  if (editingId) {
-    const qty = parseInt(document.getElementById('p-qty-edit').value);
-    if (!qty || qty < 1) { showToast('수량은 1 이상이어야 합니다.', 'error'); return; }
-    const body = {
-      productSku: document.getElementById('p-sku-edit').value,
-      quantity:   qty,
-      memo:       document.getElementById('p-memo-edit').value.trim()
-    };
-    try {
-      await apiFetch('PUT', `/orders/${editingId}`, body);
-      showToast('수정되었습니다.');
-      closePanel(); load(currentPage);
-    } catch (e) { showToast(e.message, 'error'); }
-  } else {
-    if (!orderItems.length) { showToast('상품을 1개 이상 추가하세요.', 'error'); return; }
-    const body = {
-      items: orderItems.map(i => ({ productId: i.productId, quantity: i.quantity }))
-    };
-    try {
-      await apiFetch('POST', '/orders', body);
-      showToast(`주문이 등록되었습니다. (${orderItems.length}개 상품)`);
-      closePanel(); load(0);
-    } catch (e) { showToast(e.message, 'error'); }
-  }
+function submitPanel() {
+  if (!checkShipper()) return;
+  if (uploading) return upload();
+  const body = { accountId: val('p-shipper') || null, customerName: val('p-customer'), memo: val('p-memo'), items: items.map(i => ({ productId: i.productId, quantity: i.quantity })) };
+  if (!body.customerName) return showToast('고객명을 입력해 주세요.', 'error');
+  if (!items.length) return showToast('상품을 1개 이상 담아 주세요.', 'error');
+  run(() => editing ? apiFetch('PUT', `/orders/${editing.id}`, body) : apiFetch('POST', '/orders', body),
+    editing ? '주문이 수정되었습니다.' : '주문이 등록되었습니다.', () => { closeDrawer(); load(editing ? currentPage : 0); });
 }
-
-function resetFilter() {
-  document.getElementById('filter-kw').value = '';
-  currentStatus = '';
-  document.querySelectorAll('.tab-bar .tab-btn').forEach((b,i) => b.classList.toggle('active', i===0));
-  load(0);
+function upload() {
+  const file = $('p-file').files[0];
+  if (!file) return showToast('엑셀 파일을 선택해 주세요.', 'error');
+  const form = new FormData(); form.append('file', file);
+  if (IS_ADMIN) form.append('accountId', val('p-shipper'));
+  let result;
+  run(async () => { result = await apiFetch('POST', '/orders/bulk', form); }, '', () => {
+    closeDrawer(); load(0);
+    $('upload-result').hidden = false;
+    $('upload-result').innerHTML = `<div class="card-header"><span class="card-title">엑셀 업로드 결과: 등록 ${result.successCount}건, 실패 ${result.failureCount}건</span>${btn('닫기', "$('upload-result').hidden = true")}</div>
+      ${result.errors.length ? `<ul class="error-list">${result.errors.map(e => `<li>${escHtml(e)}</li>`).join('')}</ul>` : ''}`;
+  });
 }
-
-/* ── 목록 로드 ── */
-async function load(page = 0, size = currentSize) {
-  currentPage = page; currentSize = size;
-  const kw = document.getElementById('filter-kw').value.trim();
-  const params = `page=${page}&size=${size}${currentStatus ? '&status='+currentStatus : ''}${kw ? '&keyword='+encodeURIComponent(kw) : ''}`;
-  try {
-    const data = await apiFetch('GET', `/orders?${params}`);
-    const rows = data.content ?? [];
-    const tbody = document.getElementById('order-body');
-    const emptyArea = document.getElementById('empty-area');
-    if (!rows.length) {
-      tbody.innerHTML = '';
-      emptyArea.style.display = 'flex';
-      emptyArea.innerHTML = renderEmptyState('조회된 주문이 없습니다', resetFilter);
-    } else {
-      emptyArea.style.display = 'none';
-      tbody.innerHTML = rows.map(r => {
-        const itemSummary = r.items && r.items.length
-          ? `${escHtml(r.items[0].productName || r.items[0].productSku)} 외 ${r.items.length-1}건`
-          : (r.productName || r.productSku || '-');
-        return `<tr>
-          <td><span class="font-mono" style="color:var(--accent)">${escHtml(r.orderNo || r.orderNumber)}</span></td>
-          <td>${escHtml(r.customerName) || '<span class="text-muted">-</span>'}</td>
-          <td>${escHtml(itemSummary)}</td>
-          <td>${statusBadge(r.status)}</td>
-          <td>${actionBtns(r)}</td>
-        </tr>`;
-      }).join('');
-    }
-    renderPagination(document.getElementById('pagination'), data, load, (s) => load(0, s));
-  } catch (e) { showToast(e.message, 'error'); }
-}
-
-function actionBtns(r) {
-  const btns = [];
-  if (r.status === 'ORDER_CREATED') {
-    btns.push(`<button class="btn btn-xs btn-secondary" onclick='openPanel("edit",${JSON.stringify(r)})'>수정</button>`);
-    btns.push(`<button class="btn btn-xs btn-warning" onclick="hold(${r.id})">보류</button>`);
-    btns.push(`<button class="btn btn-xs btn-danger" onclick="del(${r.id})">삭제</button>`);
-  }
-  if (r.status === 'ORDER_HOLD')
-    btns.push(`<button class="btn btn-xs btn-primary" onclick="resume(${r.id})">재개</button>`);
-  return btns.join(' ') || '<span class="text-muted">-</span>';
-}
-
-async function hold(id) {
-  if (!confirm('이 주문을 보류 처리하시겠습니까?')) return;
-  try { await apiFetch('POST', `/orders/${id}/hold`); showToast('보류 처리되었습니다.'); load(currentPage); }
-  catch (e) { showToast(e.message, 'error'); }
-}
-async function resume(id) {
-  try { await apiFetch('POST', `/orders/${id}/resume`); showToast('재개되었습니다.'); load(currentPage); }
-  catch (e) { showToast(e.message, 'error'); }
-}
-async function del(id) {
-  if (!confirm('이 주문을 삭제하시겠습니까?')) return;
-  try { await apiFetch('DELETE', `/orders/${id}`); showToast('삭제되었습니다.'); load(currentPage); }
-  catch (e) { showToast(e.message, 'error'); }
-}
-async function uploadExcel(input) {
-  const file = input.files[0]; if (!file) return;
-  const form = new FormData(); form.append('file', file); input.value = '';
-  try {
-    const res = await fetch('/api/orders/bulk', { method:'POST', credentials:'same-origin', body:form });
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(d.message || '업로드 실패');
-    showToast(d.message || '업로드 완료'); load(0);
-  } catch (e) { showToast(e.message, 'error'); }
-}
-
-/* Enter 키도 추가 버튼처럼 동작 */
-document.getElementById('item-qty').addEventListener('keydown', e => { if (e.key === 'Enter') addItem(); });
-document.getElementById('filter-kw').addEventListener('keydown', e => { if (e.key === 'Enter') load(0); });
-
-loadProducts();
-load();
+setupShippers().then(() => load());
 </script>
 </body>
 </html>

@@ -1,5 +1,7 @@
 package com.logis.auth.controller;
 
+import org.springframework.web.bind.annotation.SessionAttribute;
+import com.logis.auth.dto.SessionUser;
 import com.logis.auth.dto.AccountCreateDto;
 import com.logis.auth.dto.AccountResponseDto;
 import com.logis.auth.dto.AccountUpdateDto;
@@ -45,10 +47,11 @@ public class AdminAccountController {
     @PatchMapping("/{id}/status")
     public ResponseEntity<?> changeStatus(
             @PathVariable Long id,
-            @RequestBody Map<String, String> body) {
+            @RequestBody Map<String, String> body,
+            @SessionAttribute("user") SessionUser user) {
         try {
             String status = body.get("status");
-            accountService.changeStatus(id, status);
+            accountService.changeStatus(id, status, user.getId());
             return ResponseEntity.ok(MessageResponse.of("상태가 변경되었습니다."));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(MessageResponse.of(e.getMessage()));
@@ -59,10 +62,11 @@ public class AdminAccountController {
     @PatchMapping("/{id}/role")
     public ResponseEntity<?> changeRole(
             @PathVariable Long id,
-            @RequestBody Map<String, String> body) {
+            @RequestBody Map<String, String> body,
+            @SessionAttribute("user") SessionUser user) {
         try {
             String role = body.get("role");
-            accountService.changeRole(id, role);
+            accountService.changeRole(id, role, user.getId());
             return ResponseEntity.ok(MessageResponse.of("역할이 변경되었습니다."));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(MessageResponse.of(e.getMessage()));
@@ -84,9 +88,10 @@ public class AdminAccountController {
     @PutMapping("/{id}")
     public ResponseEntity<?> update(
             @PathVariable Long id,
-            @RequestBody AccountUpdateDto dto) {
+            @RequestBody AccountUpdateDto dto,
+            @SessionAttribute("user") SessionUser user) {
         try {
-            accountService.updateAccount(id, dto);
+            accountService.updateAccount(id, dto, user.getId());
             return ResponseEntity.ok(MessageResponse.of("계정이 수정되었습니다."));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(MessageResponse.of(e.getMessage()));
@@ -95,12 +100,18 @@ public class AdminAccountController {
 
     // 계정을 소프트 삭제한다
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> delete(@PathVariable Long id) {
+    public ResponseEntity<?> delete(@PathVariable Long id, @SessionAttribute("user") SessionUser user) {
         try {
-            accountService.deleteAccount(id);
+            accountService.deleteAccount(id, user.getId());
             return ResponseEntity.ok(MessageResponse.of("계정이 삭제되었습니다."));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(MessageResponse.of(e.getMessage()));
         }
+    }
+
+    @PatchMapping("/{id}/password")
+    public ResponseEntity<?> resetPassword(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        accountService.resetPassword(id, body.get("password"));
+        return ResponseEntity.ok(MessageResponse.of("비밀번호가 변경되었습니다."));
     }
 }

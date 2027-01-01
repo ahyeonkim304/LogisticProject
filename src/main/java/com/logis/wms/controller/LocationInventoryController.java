@@ -5,7 +5,6 @@ import com.logis.wms.dto.location.LocationInventoryDetailDto;
 import com.logis.wms.dto.location.LocationInventoryDetailDto.SkuRowDto;
 import com.logis.wms.dto.location.LocationTreeNodeDto;
 import com.logis.wms.service.LocationInventoryService;
-import javax.servlet.http.HttpSession;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.SessionAttribute;
 
 @RestController
 @RequestMapping("/api/location-inventory")
@@ -24,38 +24,25 @@ public class LocationInventoryController {
 
     // 로케이션 계층 트리와 각 노드의 재고 집계 데이터를 반환한다
     @GetMapping("/tree")
-    public ResponseEntity<List<LocationTreeNodeDto>> tree(HttpSession session) {
-        SessionUser user = (SessionUser) session.getAttribute("user");
-        Long accountId = resolveAccountId(user);
-        return ResponseEntity.ok(locationInventoryService.getLocationTree(accountId));
+    public ResponseEntity<List<LocationTreeNodeDto>> tree(@RequestParam(required = false) Long accountId, @SessionAttribute("user") SessionUser user) {
+        return ResponseEntity.ok(locationInventoryService.getLocationTree(user.scope(accountId)));
     }
 
     // 특정 로케이션과 하위 로케이션의 재고 상세를 조회한다
     @GetMapping("/location/{locationId}")
-    public ResponseEntity<LocationInventoryDetailDto> detail(@PathVariable Long locationId,
-                                                             HttpSession session) {
-        SessionUser user = (SessionUser) session.getAttribute("user");
-        Long accountId = resolveAccountId(user);
-        return ResponseEntity.ok(locationInventoryService.getLocationDetail(locationId, accountId));
+    public ResponseEntity<LocationInventoryDetailDto> detail(@PathVariable Long locationId, @SessionAttribute("user") SessionUser user) {
+        return ResponseEntity.ok(locationInventoryService.getLocationDetail(locationId, user.ownerId()));
     }
 
     // 전체 SKU 재고 목록을 반환한다
     @GetMapping("/all-skus")
-    public ResponseEntity<List<SkuRowDto>> allSkus(HttpSession session) {
-        SessionUser user = (SessionUser) session.getAttribute("user");
-        Long accountId = resolveAccountId(user);
-        return ResponseEntity.ok(locationInventoryService.getAllSkuList(accountId));
+    public ResponseEntity<List<SkuRowDto>> allSkus(@SessionAttribute("user") SessionUser user) {
+        return ResponseEntity.ok(locationInventoryService.getAllSkuList(user.ownerId()));
     }
 
     // SKU 또는 상품명 키워드로 재고를 검색한다
     @GetMapping("/search")
-    public ResponseEntity<List<SkuRowDto>> search(@RequestParam String keyword, HttpSession session) {
-        SessionUser user = (SessionUser) session.getAttribute("user");
-        Long accountId = resolveAccountId(user);
-        return ResponseEntity.ok(locationInventoryService.searchBySku(keyword, accountId));
-    }
-
-    private Long resolveAccountId(SessionUser user) {
-        return (user != null && !user.isAdmin()) ? user.getId() : null;
+    public ResponseEntity<List<SkuRowDto>> search(@RequestParam String keyword, @SessionAttribute("user") SessionUser user) {
+        return ResponseEntity.ok(locationInventoryService.searchBySku(keyword, user.ownerId()));
     }
 }

@@ -6,6 +6,6 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor
 public class PalletCreateDto {
-    private String code;
-    private Long locationId;
+    private String name;
+    private Long accountId;
 }

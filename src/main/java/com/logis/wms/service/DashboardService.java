@@ -47,17 +47,14 @@ public class DashboardService {
                                 ? orderRepository.countByAccount_IdAndStatusAndDeletedFalse(accountId, s)
                                 : orderRepository.countByStatusAndDeletedFalse(s)));
 
-        Long totalStock = inventoryRepository.sumTotalQuantity();
-        Long totalInbound = inventoryLogRepository.sumTotalByType(MovementType.INBOUND);
-        Long totalOutbound = inventoryLogRepository.sumTotalByType(MovementType.OUTBOUND);
+        long totalStock = inventoryRepository.sumQuantity(accountId);
+        long totalInbound = inventoryLogRepository.sumByType(MovementType.INBOUND, accountId);
+        long totalOutbound = inventoryLogRepository.sumByType(MovementType.OUTBOUND, accountId);
         return DashboardDto.builder()
                 .orderCountByStatus(orderCountByStatus)
-                .totalStock(totalStock != null ? totalStock : 0L)
-                .totalInbound(totalInbound != null ? totalInbound : 0L)
-                .totalOutbound(totalOutbound != null ? totalOutbound : 0L)
-                .recentLogs(inventoryLogRepository.findTop10ByOrderByCreatedAtDesc().stream()
-                        .map(InventoryLogDto::from)
-                        .collect(Collectors.toList()))
+                .totalStock(totalStock)
+                .totalInbound(totalInbound)
+                .totalOutbound(totalOutbound)
                 .build();
     }
 
@@ -70,9 +67,7 @@ public class DashboardService {
     }
 
     public List<ZoneCapacityDto> getZoneCapacity(Long accountId) {
-        List<Object[]> rows = (accountId != null)
-            ? locationRepository.findZoneCapacityRawByAccount(accountId)
-            : locationRepository.findZoneCapacityRaw();
+        List<Object[]> rows = locationRepository.findZoneCapacityRaw(accountId != null ? accountId : 0L);
         return rows.stream().map(r -> new ZoneCapacityDto(
             (String) r[0],
             toLong(r[1]),

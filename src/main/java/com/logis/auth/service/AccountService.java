@@ -1,5 +1,11 @@
 package com.logis.auth.service;
 
+import com.logis.wms.repository.OrderItemRepository;
+import com.logis.wms.repository.InventoryRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import java.util.Set;
+import java.util.Comparator;
 import com.logis.auth.dto.AccountCreateDto;
 import com.logis.auth.dto.AccountResponseDto;
 import com.logis.auth.dto.AccountUpdateDto;
@@ -23,7 +29,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class AccountService {
 
+    private static final PasswordEncoder ENCODER = new BCryptPasswordEncoder();
+    private static final Set<String> DEFAULT_PASSWORDS = Set.of("admin1234", "client1234");
+    private static final int MIN_PASSWORD = 8;
+
     private final AccountRepository accountRepository;
+    private final InventoryRepository inventoryRepository;
+    private final OrderItemRepository orderItemRepository;
 
     // ─────────────────────────────────────────────────────────────────────────
     // 인증
@@ -41,7 +53,7 @@ public class AccountService {
             throw new IllegalStateException("삭제된 계정입니다.");
         }
 
-        if (!account.getPassword().equals(password)) {
+        if (!ENCODER.matches(password, account.getPassword())) {
             throw new IllegalArgumentException("아이디 또는 비밀번호가 올바르지 않습니다.");
         }
 
@@ -53,7 +65,8 @@ public class AccountService {
             throw new IllegalStateException("승인이 거부된 계정입니다. 관리자에게 문의하세요.");
         }
 
-        return new SessionUser(account.getId(), account.getUsername(), account.getRole(), account.getCompanyName());
+        return new SessionUser(account.getId(), account.getUsername(), account.getRole(), account.getCompanyName(),
+                DEFAULT_PASSWORDS.contains(password));
     }
 
     /**
@@ -65,7 +78,7 @@ public class AccountService {
         }
         Account account = new Account();
         account.setUsername(dto.getUsername());
-        account.setPassword(dto.getPassword());
+        account.setPassword(encode(dto.getPassword()));
         account.setCompanyName(dto.getCompanyName());
         account.setRole(AccountRole.CLIENT);
         account.setStatus(AccountStatus.PENDING);
@@ -77,80 +90,6 @@ public class AccountService {
     // ─────────────────────────────────────────────────────────────────────────
 
     // 계정을 승인 처리한다
-    public void approve(Long id) {
-        findActiveAccount(id).setStatus(AccountStatus.APPROVED);
-    }
-
-    // 계정을 거부 처리한다
-    public void reject(Long id) {
-        findActiveAccount(id).setStatus(AccountStatus.REJECTED);
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // 조회
-    // ─────────────────────────────────────────────────────────────────────────
-
-    /**
-     * 단건 조회
-     */
-    @Transactional(readOnly = true)
-    public AccountResponseDto getAccount(Long id) {
-        return AccountResponseDto.from(findActiveAccount(id));
-    }
-
-    /**
-     * 전체 목록 + 키워드 검색 (아이디 OR 회사명)
-     */
-    @Transactional(readOnly = true)
-    public Page<AccountResponseDto> getAllAccounts(String keyword, Pageable pageable) {
-        Page<Account> page = (keyword != null && !keyword.isBlank())
-                ? accountRepository.searchAllByKeyword("%" + keyword.trim().toLowerCase() + "%", pageable)
-                : accountRepository.findByDeletedFalse(pageable);
-        return page.map(AccountResponseDto::from);
-    }
-
-    /**
-     * 승인 대기 목록 (키워드 없음 — 다른 Controller 호환용)
-     */
-    @Transactional(readOnly = true)
-    public List<AccountResponseDto> getPendingAccounts() {
-        return getPendingAccounts(null);
-    }
-
-    /**
-     * 승인 대기 목록 + 키워드 검색
-     */
-    @Transactional(readOnly = true)
-    public List<AccountResponseDto> getPendingAccounts(String keyword) {
-        List<Account> accounts = (keyword != null && !keyword.isBlank())
-                ? accountRepository.searchByStatus(AccountStatus.PENDING, "%" + keyword.trim().toLowerCase() + "%")
-                : accountRepository.findByStatusAndDeletedFalse(AccountStatus.PENDING);
-        return accounts.stream().map(AccountResponseDto::from).collect(Collectors.toList());
-    }
-
-    /**
-     * 승인 완료 목록 (키워드 없음 — 다른 Controller 호환용)
-     */
-    @Transactional(readOnly = true)
-    public List<AccountResponseDto> getApprovedAccounts() {
-        return getApprovedAccounts(null);
-    }
-
-    /**
-     * 승인 완료 목록 + 키워드 검색
-     */
-    @Transactional(readOnly = true)
-    public List<AccountResponseDto> getApprovedAccounts(String keyword) {
-        List<Account> accounts = (keyword != null && !keyword.isBlank())
-                ? accountRepository.searchByStatus(AccountStatus.APPROVED, "%" + keyword.trim().toLowerCase() + "%")
-                : accountRepository.findByStatusAndDeletedFalse(AccountStatus.APPROVED);
-        return accounts.stream().map(AccountResponseDto::from).collect(Collectors.toList());
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // 생성 / 삭제 (ADMIN 전용)
-    // ─────────────────────────────────────────────────────────────────────────
-
     /**
      * 관리자가 계정 직접 생성
      */
@@ -169,9 +108,13 @@ public class AccountService {
 
         Account account = new Account();
         account.setUsername(username);
-        account.setPassword(password);
+        account.setPassword(encode(password));
 
         String companyName = dto.getCompanyName();
+        boolean shipper = !"ADMIN".equals(dto.getRole());
+        if (shipper && (companyName == null || companyName.isBlank())) {
+            throw new IllegalArgumentException("화주 계정은 회사명이 필요합니다.");
+        }
         if (companyName != null && !companyName.isBlank()) {
             account.setCompanyName(companyName.trim());
         }
@@ -187,8 +130,11 @@ public class AccountService {
     /**
      * 계정 소프트 삭제 (ADMIN 전용)
      */
-    public void deleteAccount(Long id) {
+    public void deleteAccount(Long id, Long adminId) {
         Account account = findActiveAccount(id);
+        if (id.equals(adminId)) throw new IllegalStateException("로그인한 본인 계정은 삭제할 수 없습니다.");
+        if (inventoryRepository.sumQuantity(id) > 0) throw new IllegalStateException("재고가 남아 있는 화주는 삭제할 수 없습니다.");
+        if (orderItemRepository.countOpenByAccount(id) > 0) throw new IllegalStateException("처리 중인 주문이 있는 화주는 삭제할 수 없습니다.");
         account.setDeleted(true);
     }
 
@@ -199,8 +145,10 @@ public class AccountService {
     /**
      * 계정 정보 수정 (ADMIN 전용)
      */
-    public void updateAccount(Long id, AccountUpdateDto dto) {
+    public void updateAccount(Long id, AccountUpdateDto dto, Long adminId) {
         Account account = findActiveAccount(id);
+        if (id.equals(adminId) && (!"ADMIN".equals(dto.getRole()) || !"APPROVED".equals(dto.getStatus())))
+            throw new IllegalStateException("로그인한 본인의 역할과 상태는 바꿀 수 없습니다.");
 
         // 회사명
         if (dto.getCompanyName() != null) {
@@ -234,13 +182,15 @@ public class AccountService {
     }
 
     // 계정 상태를 문자열로 받아 enum으로 변환 후 저장한다
-    public void changeStatus(Long id, String status) {
+    public void changeStatus(Long id, String status, Long adminId) {
+        if (id.equals(adminId)) throw new IllegalStateException("로그인한 본인의 상태는 바꿀 수 없습니다.");
         AccountStatus newStatus = AccountStatus.valueOf(status);
         findActiveAccount(id).setStatus(newStatus);
     }
 
     // 계정 역할을 문자열로 받아 enum으로 변환 후 저장한다
-    public void changeRole(Long id, String role) {
+    public void changeRole(Long id, String role, Long adminId) {
+        if (id.equals(adminId)) throw new IllegalStateException("로그인한 본인의 역할은 바꿀 수 없습니다.");
         AccountRole newRole = AccountRole.valueOf(role);
         findActiveAccount(id).setRole(newRole);
     }
@@ -250,7 +200,7 @@ public class AccountService {
         if (!accountRepository.existsByUsername(username)) {
             Account admin = new Account();
             admin.setUsername(username);
-            admin.setPassword(password);
+            admin.setPassword(ENCODER.encode(password));
             admin.setRole(AccountRole.ADMIN);
             admin.setStatus(AccountStatus.APPROVED);
             accountRepository.save(admin);
@@ -260,6 +210,57 @@ public class AccountService {
     // ─────────────────────────────────────────────────────────────────────────
 
     // 삭제되지 않은 계정을 ID로 조회하고 없으면 예외를 던진다
+    // 본인 비밀번호 변경
+    public void changePassword(Long id, String current, String next) {
+        Account account = findActiveAccount(id);
+        if (current == null || !ENCODER.matches(current, account.getPassword()))
+            throw new IllegalArgumentException("현재 비밀번호가 올바르지 않습니다.");
+        account.setPassword(encode(next));
+    }
+
+    // 관리자가 다른 계정의 비밀번호를 다시 정한다
+    public void resetPassword(Long id, String next) {
+        findActiveAccount(id).setPassword(encode(next));
+    }
+
+    // 예전에 글자 그대로 저장된 비밀번호를 암호화한다 (서버 시작 때 실행, 이미 암호화된 것은 건너뜀)
+    public int encryptPlainPasswords() {
+        int count = 0;
+        for (Account a : accountRepository.findAll()) {
+            if (a.getPassword().startsWith("$2")) continue;
+            a.setPassword(ENCODER.encode(a.getPassword()));
+            count++;
+        }
+        return count;
+    }
+
+    // 상품·로케이션·주문·팔레트의 주인이 될 화주를 정한다. 화주는 항상 본인, 관리자는 선택한 화주다.
+    @Transactional(readOnly = true)
+    public Account resolveShipper(Long ownerId, Long requestedId) {
+        Long id = ownerId != null ? ownerId : requestedId;
+        if (id == null) throw new IllegalArgumentException("화주를 선택해 주세요.");
+        Account account = findActiveAccount(id);
+        if (account.getRole() != AccountRole.CLIENT || account.getStatus() != AccountStatus.APPROVED)
+            throw new IllegalStateException("승인된 화주만 선택할 수 있습니다.");
+        return account;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Account> getShippers() {
+        return accountRepository.findByStatusAndDeletedFalse(AccountStatus.APPROVED).stream()
+                .filter(a -> a.getRole() == AccountRole.CLIENT)
+                .sorted(Comparator.comparing(Account::getDisplayName))
+                .collect(Collectors.toList());
+    }
+
+    private String encode(String password) {
+        if (password == null || password.trim().length() < MIN_PASSWORD)
+            throw new IllegalArgumentException("비밀번호는 " + MIN_PASSWORD + "자 이상이어야 합니다.");
+        if (DEFAULT_PASSWORDS.contains(password))
+            throw new IllegalArgumentException("초기 비밀번호는 다시 쓸 수 없습니다.");
+        return ENCODER.encode(password);
+    }
+
     private Account findActiveAccount(Long id) {
         return accountRepository.findById(id)
                 .filter(a -> Boolean.FALSE.equals(a.getDeleted()))

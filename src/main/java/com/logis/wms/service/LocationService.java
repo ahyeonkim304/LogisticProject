@@ -1,22 +1,20 @@
 package com.logis.wms.service;
 
-import com.logis.auth.dto.AccountResponseDto;
 import com.logis.auth.entity.Account;
-import com.logis.auth.enums.AccountStatus;
-import com.logis.auth.repository.AccountRepository;
-import com.logis.wms.dto.location.LocationMetaDto;
+import com.logis.auth.service.AccountService;
 import com.logis.wms.dto.location.LocationRequestDto;
 import com.logis.wms.dto.location.LocationResponseDto;
 import com.logis.wms.entity.Location;
 import com.logis.wms.enums.LocationType;
+import com.logis.wms.repository.InventoryLogRepository;
 import com.logis.wms.repository.InventoryRepository;
 import com.logis.wms.repository.LocationRepository;
-import java.util.Arrays;
-import java.util.List;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -24,8 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class LocationService {
 
     private final LocationRepository locationRepository;
-    private final AccountRepository accountRepository;
+    private final AccountService accountService;
     private final InventoryRepository inventoryRepository;
+    private final InventoryLogRepository inventoryLogRepository;
 
     // 로케이션 목록을 타입·코드 순으로 정렬하여 반환한다
     @Transactional(readOnly = true)
@@ -36,94 +35,35 @@ public class LocationService {
         return list.stream().map(LocationResponseDto::from).collect(Collectors.toList());
     }
 
-    // 로케이션 폼용 메타데이터(타입 목록·BIN 제외 상위 후보·승인된 고객사)를 조합하여 반환한다
-    @Transactional(readOnly = true)
-    public LocationMetaDto getLocationMeta(Long accountId) {
-        List<LocationResponseDto> allLocations = getLocations(accountId);
-
-        List<LocationResponseDto> parentCandidates = allLocations.stream()
-                .filter(l -> !LocationType.BIN.name().equals(l.getType()))
-                .collect(Collectors.toList());
-
-        List<String> locationTypes = Arrays.stream(LocationType.values())
-                .map(Enum::name)
-                .collect(Collectors.toList());
-
-        List<AccountResponseDto> accounts = accountRepository
-                .findByStatusAndDeletedFalse(AccountStatus.APPROVED).stream()
-                .map(AccountResponseDto::from)
-                .collect(Collectors.toList());
-
-        return new LocationMetaDto(locationTypes, parentCandidates, accounts);
-    }
-
-    // BIN을 제외한 상위 로케이션 후보 목록을 반환한다
-    @Transactional(readOnly = true)
-    public List<Location> getParentCandidates(Long accountId) {
-        List<Location> all = (accountId != null)
-                ? locationRepository.findByAccount_IdOrderByTypeAscCodeAsc(accountId)
-                : locationRepository.findAllByOrderByTypeAscCodeAsc();
-        return all.stream()
-                .filter(l -> l.getType() != LocationType.BIN)
-                .collect(Collectors.toList());
-    }
-
-    // 새 로케이션을 생성한다 (코드 중복 불가, 상위 로케이션 소유권 검증 포함)
-    public void createLocation(LocationRequestDto dto, Long sessionAccountId) {
-        Long effectiveAccountId = resolveAccountId(sessionAccountId, dto.getAccountId());
-
-        String code = dto.getCode().trim().toUpperCase();
-        boolean duplicate = (effectiveAccountId != null)
-                ? locationRepository.existsByAccount_IdAndCode(effectiveAccountId, code)
-                : locationRepository.existsByCode(code);
-        if (duplicate)
-            throw new IllegalArgumentException("이미 사용 중인 코드입니다: " + dto.getCode());
-
-        Account account = (effectiveAccountId != null)
-                ? accountRepository.findById(effectiveAccountId)
-                        .orElseThrow(() -> new IllegalArgumentException("고객사를 찾을 수 없습니다."))
-                : null;
-
+    // 새 로케이션을 만든다. 코드는 화주 안에서 겹칠 수 없다.
+    public void createLocation(LocationRequestDto dto, Long ownerId) {
+        Account account = accountService.resolveShipper(ownerId, dto.getAccountId());
+        String code = normalizeCode(dto.getCode());
+        if (locationRepository.existsByAccount_IdAndCode(account.getId(), code))
+            throw new IllegalArgumentException("이미 사용 중인 코드입니다: " + code);
         Location loc = new Location();
         loc.setAccount(account);
         loc.setCode(code);
         loc.setName(dto.getName());
         loc.setType(dto.getType());
+        loc.setParent(findParent(dto, account.getId(), null));
         loc.setActive(true);
-
-        if (dto.getParentId() != null) {
-            Location parent = locationRepository.findById(dto.getParentId())
-                    .orElseThrow(() -> new IllegalArgumentException("상위 로케이션을 찾을 수 없습니다."));
-            verifyOwnership(parent, effectiveAccountId);
-            loc.setParent(parent);
-        }
-
         locationRepository.save(loc);
     }
 
-    // 로케이션 코드·이름·타입·상위를 수정한다
-    public void updateLocation(Long id, LocationRequestDto dto, Long sessionAccountId) {
-        Location loc = findAndVerify(id, sessionAccountId);
-        Long effectiveAccountId = loc.getAccount() != null ? loc.getAccount().getId() : null;
-
-        String newCode = dto.getCode().trim().toUpperCase();
-        if (!loc.getCode().equals(newCode)
-                && locationRepository.existsByAccount_IdAndCodeAndIdNot(effectiveAccountId, newCode, id))
-            throw new IllegalArgumentException("이미 사용 중인 코드입니다: " + dto.getCode());
-
-        loc.setCode(newCode);
-        loc.setName(dto.getName());
+    // 코드·이름·상위를 수정한다. 화주와 유형은 바꿀 수 없다.
+    public void updateLocation(Long id, LocationRequestDto dto, Long ownerId) {
+        Location loc = findAndVerify(id, ownerId);
+        Long accountId = loc.getAccount() != null ? loc.getAccount().getId() : null;
+        String code = normalizeCode(dto.getCode());
+        if (locationRepository.existsByAccount_IdAndCodeAndIdNot(accountId, code, id))
+            throw new IllegalArgumentException("이미 사용 중인 코드입니다: " + code);
+        if (loc.getType() != null && loc.getType() != dto.getType())
+            throw new IllegalArgumentException("유형은 바꿀 수 없습니다. 새로 등록해 주세요.");
         loc.setType(dto.getType());
-
-        if (dto.getParentId() != null) {
-            if (dto.getParentId().equals(id)) throw new IllegalArgumentException("자기 자신을 상위로 지정할 수 없습니다.");
-            Location parent = locationRepository.findById(dto.getParentId())
-                    .orElseThrow(() -> new IllegalArgumentException("상위 로케이션을 찾을 수 없습니다."));
-            verifyOwnership(parent, effectiveAccountId);
-            loc.setParent(parent);
-        } else {
-            loc.setParent(null);
-        }
+        loc.setParent(findParent(dto, accountId, id));
+        loc.setCode(code);
+        loc.setName(dto.getName());
     }
 
     // 로케이션 활성 상태를 토글한다 (재고 있는 로케이션은 비활성화 불가)
@@ -140,14 +80,36 @@ public class LocationService {
         Location loc = findAndVerify(id, accountId);
         if (inventoryRepository.existsByLocation_IdAndQuantityGreaterThan(id, 0))
             throw new IllegalStateException("재고가 존재하는 로케이션은 삭제할 수 없습니다.");
+        if (locationRepository.existsByParent_Id(id))
+            throw new IllegalStateException("하위 로케이션이 있어 삭제할 수 없습니다. 하위부터 삭제해 주세요.");
+        if (inventoryRepository.existsByLocation_Id(id) || inventoryLogRepository.existsByLocation_Id(id))
+            throw new IllegalStateException("입출고 이력이 있는 로케이션은 삭제할 수 없습니다. 비활성으로 바꿔 주세요.");
         locationRepository.delete(loc);
     }
 
-    // 세션 accountId를 우선 사용하고, 없으면 DTO의 accountId를 사용한다 (둘 다 없으면 null 허용)
-    private Long resolveAccountId(Long sessionAccountId, Long dtoAccountId) {
-        if (sessionAccountId != null) return sessionAccountId;
-        if (dtoAccountId != null) return dtoAccountId;
-        return null;
+    private String normalizeCode(String code) {
+        return code.trim().toUpperCase();
+    }
+
+    // 창고 > 존 > 랙 > 빈 순서만 허용한다
+    private Location findParent(LocationRequestDto dto, Long accountId, Long selfId) {
+        LocationType need = switch (dto.getType()) {
+            case WAREHOUSE -> null;
+            case ZONE -> LocationType.WAREHOUSE;
+            case RACK -> LocationType.ZONE;
+            case BIN -> LocationType.RACK;
+        };
+        if (need == null) {
+            if (dto.getParentId() != null) throw new IllegalArgumentException("창고는 최상위라 상위 로케이션을 가질 수 없습니다.");
+            return null;
+        }
+        if (dto.getParentId() == null) throw new IllegalArgumentException("상위 로케이션을 선택해 주세요. (창고 > 존 > 랙 > 빈)");
+        Location parent = locationRepository.findById(dto.getParentId())
+                .orElseThrow(() -> new IllegalArgumentException("상위 로케이션을 찾을 수 없습니다."));
+        verifyOwnership(parent, accountId);
+        if (parent.getId().equals(selfId) || parent.getType() != need)
+            throw new IllegalArgumentException("상위 로케이션의 유형이 맞지 않습니다. (창고 > 존 > 랙 > 빈)");
+        return parent;
     }
 
     // 로케이션을 조회하고 접근 권한을 검증한다
