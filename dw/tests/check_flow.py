@@ -96,6 +96,8 @@ with sync_playwright() as p:
     admin = User("admin", "admin1234")
     assert "초기 비밀번호" in admin.pg.locator(".sidebar").inner_text()
 
+    assert re.search(r"/js/app-[0-9a-f]+\.js", admin.pg.content()), "배포하면 화면 파일 주소가 바뀌어야 한다"
+
     # 1. 화주별 계정 생성
     for name, company in [("flow1", "한빛식품"), ("flow2", "새봄푸드")]:
         admin.go("/admin/accounts")
