@@ -2,7 +2,8 @@
 DELETE FROM dw.fact_inventory_daily WHERE base_date = %(d)s;
 INSERT INTO dw.fact_inventory_daily
 SELECT s.base_date, s.product_id,
-       COALESCE(prev.quantity, 0),
+       -- DW에 처음 들어온 상품은 전날 기록이 없으므로, 마감 재고에서 그날 입출고를 되돌려 시작 재고로 삼는다
+       COALESCE(prev.quantity, s.quantity - COALESCE(SUM(CASE WHEN m.type = 'OUTBOUND' THEN -m.quantity ELSE m.quantity END), 0)),
        COALESCE(SUM(m.quantity) FILTER (WHERE m.type = 'INBOUND'), 0),
        COALESCE(SUM(m.quantity) FILTER (WHERE m.type = 'OUTBOUND'), 0),
        COALESCE(SUM(m.quantity) FILTER (WHERE m.type = 'ADJUSTMENT'), 0),

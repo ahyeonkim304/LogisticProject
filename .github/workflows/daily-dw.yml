@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 20 * * *"   # 매일 한국 시간 05:17
   workflow_dispatch:         # Actions 화면에서 직접 실행
+    inputs:
+      refresh:
+        description: 이미 최신이면 마지막 날짜를 다시 가져오기
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,7 +32,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r dw/requirements.txt
       - name: 추출, 적재, 검증
-        run: python dw/etl.py
+        run: python dw/etl.py ${{ inputs.refresh && '--refresh' || '' }}
       - name: 결과 페이지 생성
         run: python dw/report.py site/index.html
       - uses: actions/upload-pages-artifact@v3

@@ -11,6 +11,8 @@ CREATE TABLE inventory (id bigint PRIMARY KEY, product_id bigint NOT NULL REFERE
   quantity integer, version bigint, UNIQUE (product_id, location_id));
 CREATE TABLE inventory_log (id bigint PRIMARY KEY, product_id bigint REFERENCES product, location_id bigint REFERENCES location,
   type varchar(255), quantity integer, reference_type varchar(255), reference_id bigint, created_at timestamp);
--- 다른 화주의 데이터: DW에 섞이면 안 된다
+-- 웹에서 쓰던 화주: 이력 없이 처음부터 재고 50개가 있다
 INSERT INTO account VALUES (nextval('account_seq'), 'other', 'x', 'CLIENT', 'APPROVED', '다른 화주', false, now());
-INSERT INTO product VALUES (nextval('hibernate_sequence'), 'OTHER-1', '다른 상품', NULL, 'EA', NULL, 5, false, 1);
+INSERT INTO location VALUES (nextval('hibernate_sequence'), 1, 'BN-1', '빈', NULL, 'BIN', true);
+INSERT INTO product VALUES (nextval('hibernate_sequence'), 'WEB-1', '웹 상품', NULL, 'EA', NULL, 5, false, 1);
+INSERT INTO inventory VALUES (nextval('hibernate_sequence'), 2, 1, 50, 0);

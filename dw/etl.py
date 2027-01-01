@@ -1,6 +1,7 @@
 """운영 DB(물류관리 웹) → DW → Data Mart 일 배치.
 
   python dw/etl.py              어제까지 빠진 날짜를 모두 처리 (처음에는 30일치)
+  python dw/etl.py --refresh    마지막 날짜를 웹 DB에서 다시 가져와 계산
   python dw/etl.py --rebuild    스테이징에 저장된 원본으로 전체 다시 계산
 
 접속 정보는 웹과 같은 환경변수를 쓴다: DB_URL, DB_USERNAME, DB_PASSWORD
@@ -14,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
-from simulate import OWNER, simulate_day
+from simulate import REF, simulate_day
 
 SQL = Path(__file__).parent / "sql"
 FIRST_RUN_DAYS = 30
@@ -38,6 +39,11 @@ def run_sql(cur, name, params=None):
             cur.execute(stmt, params)
 
 
+def extract(cur, day):
+    run_sql(cur, "02_products.sql")
+    run_sql(cur, "02_extract.sql", {"d": day, "sim": REF})
+
+
 def transform(cur, day):
     run_sql(cur, "03_transform.sql", {"d": day})
     moves = cur.execute("SELECT count(*) FROM dw.stg_movement WHERE base_date = %s", (day,)).fetchone()[0]
@@ -56,7 +62,7 @@ def process_day(conn, day):
         with conn.transaction():
             cur = conn.cursor()
             simulate_day(cur, day)
-            run_sql(cur, "02_extract.sql", {"d": day, "owner": OWNER})
+            extract(cur, day)
             moves, bad = transform(cur, day)
             log_run(conn, day, "SUCCESS", moves, bad)
     except Exception as e:
@@ -67,7 +73,9 @@ def process_day(conn, day):
 
 def main(today=None, argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--rebuild", action="store_true")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--refresh", action="store_true")
+    mode.add_argument("--rebuild", action="store_true")
     args = ap.parse_args(argv)
     today = today or datetime.now(ZoneInfo("Asia/Seoul")).date()
     yesterday = today - timedelta(days=1)
@@ -76,6 +84,7 @@ def main(today=None, argv=None):
         conn.autocommit = True
         with conn.transaction():
             run_sql(conn.cursor(), "01_schema.sql")
+            run_sql(conn.cursor(), "02_products.sql")
         if args.rebuild:
             days = [r[0] for r in conn.execute("SELECT DISTINCT base_date FROM dw.stg_inventory ORDER BY 1")]
             with conn.transaction():
@@ -87,6 +96,8 @@ def main(today=None, argv=None):
         day = last + timedelta(days=1) if last else yesterday - timedelta(days=FIRST_RUN_DAYS - 1)
         if day > yesterday:
             print("이미 최신 상태입니다.")
+            if args.refresh:
+                process_day(conn, last)
         while day <= yesterday:
             process_day(conn, day)
             day += timedelta(days=1)

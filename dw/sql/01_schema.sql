@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS dw.dim_product (
     category     varchar(255),
     safety_stock integer NOT NULL DEFAULT 0
 );
+-- 화주 정보. 이미 만들어진 테이블에도 적용되도록 열을 따로 추가한다.
+ALTER TABLE dw.dim_product ADD COLUMN IF NOT EXISTS account_id bigint;
+ALTER TABLE dw.dim_product ADD COLUMN IF NOT EXISTS owner_code varchar(255);
+ALTER TABLE dw.dim_product ADD COLUMN IF NOT EXISTS owner_name varchar(255);
 CREATE TABLE IF NOT EXISTS dw.fact_inventory_daily (   -- 상품 × 날짜 1행
     base_date    date    NOT NULL,
     product_id   bigint  NOT NULL REFERENCES dw.dim_product,

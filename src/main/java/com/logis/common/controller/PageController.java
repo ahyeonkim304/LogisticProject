@@ -81,4 +81,9 @@ public class PageController {
         if (user == null || !user.isAdmin()) return "redirect:/";
         return "admin/accounts";
     }
+
+    @GetMapping("/datamart")
+    public String dataMart() {
+        return "datamart/index";
+    }
 }

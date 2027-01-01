@@ -31,7 +31,6 @@ def test_first_run_loads_30_days(db):
     etl.main(TODAY, [])
     days, lo, hi = db.execute("SELECT count(DISTINCT base_date), min(base_date), max(base_date) FROM dw.fact_inventory_daily").fetchone()
     assert (days, lo, hi) == (30, TODAY - timedelta(days=30), TODAY - timedelta(days=1))
-    assert db.execute("SELECT count(*) FROM dw.dim_product WHERE sku LIKE 'OTHER%'").fetchone()[0] == 0
     assert db.execute("SELECT min(quantity) FROM inventory").fetchone()[0] >= 0
 
 
@@ -70,3 +69,42 @@ def test_failed_day_is_rolled_back(db, monkeypatch):
     monkeypatch.undo()
     etl.main(TODAY + timedelta(days=1), [])
     assert db.execute("SELECT max(base_date) FROM dw.fact_inventory_daily").fetchone()[0] == TODAY
+
+
+def web_move(c, kind, qty, utc):
+    """웹처럼 재고를 바꾸고 UTC 시각으로 이력을 남긴다."""
+    c.execute("UPDATE inventory SET quantity = quantity + %s WHERE product_id = 2", (-qty if kind == "OUTBOUND" else qty,))
+    c.execute("INSERT INTO inventory_log VALUES (nextval('hibernate_sequence'), 2, 1, %s, %s, 'MANUAL', NULL, %s)", (kind, qty, utc))
+
+
+def web_rows(c):
+    return c.execute("SELECT base_date, opening_qty, inbound_qty, outbound_qty, closing_qty FROM dw.fact_inventory_daily "
+                     "WHERE product_id = 2 ORDER BY 1 DESC LIMIT 2").fetchall()
+
+
+def test_web_data_uses_korean_date_and_closing_stock(db):
+    etl.main(TODAY, [])
+    web_move(db, "INBOUND", 20, "2027-01-01 15:30")   # 한국 1/2 00:30
+    web_move(db, "OUTBOUND", 8, "2027-01-02 14:59")   # 한국 1/2 23:59
+    web_move(db, "OUTBOUND", 5, "2027-01-02 15:10")   # 한국 1/3 00:10, 배치 전에 일어난 다음 날 출고
+    etl.main(TODAY + timedelta(days=1), [])
+    assert web_rows(db) == [(TODAY, 50, 20, 8, 62), (TODAY - timedelta(days=1), 50, 0, 0, 50)]
+    etl.main(TODAY + timedelta(days=2), [])
+    assert web_rows(db)[0] == (TODAY + timedelta(days=1), 62, 0, 5, 57)
+    assert db.execute("SELECT count(*) FROM dw.dq_stock_mismatch WHERE product_id = 2").fetchone()[0] == 0
+
+
+def test_refresh_picks_up_late_web_data(db):
+    etl.main(TODAY, [])
+    web_move(db, "INBOUND", 30, "2027-01-01 03:00")
+    etl.main(TODAY, [])
+    assert web_rows(db)[0][2] == 0
+    etl.main(TODAY, ["--refresh"])
+    assert web_rows(db)[0] == (TODAY - timedelta(days=1), 50, 30, 0, 80)
+
+
+def test_public_page_has_only_virtual_owner(db):
+    import report
+    etl.main(TODAY, [])
+    page = report.build(db)
+    assert "두부 300g" in page and "웹 상품" not in page and "다른 화주" not in page

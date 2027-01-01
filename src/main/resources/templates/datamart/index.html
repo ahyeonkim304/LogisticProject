@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>재고 데이터마트 - WMS</title>
+  <link rel="stylesheet" th:href="@{/css/style.css}">
+  <style>
+    .mart-note { font-size: 13px; color: var(--text-secondary); margin-bottom: 16px; line-height: 1.6; }
+    .mart-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+    .mart-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .mart-tile span { font-size: 12px; color: var(--text-secondary); }
+    .mart-tile b { display: block; font-size: 24px; line-height: 1.4; color: var(--text-base); }
+    .mart-page .card { margin-bottom: 16px; }
+    .mart-page .data-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .mart-help { font-size: 12px; color: var(--text-secondary); }
+    .mart-page .card-header { gap: 12px; flex-wrap: wrap; }
+    .mart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 5px 0 12px; }
+    .mart-chart { overflow-x: auto; }
+    .mart-chart svg { display: block; width: 100%; min-width: 640px; height: auto; }
+    .mart-chart text { fill: var(--text-secondary); font-size: 11px; }
+    .mart-hit { fill: transparent; }
+    .mart-hit:hover { fill: var(--primary); fill-opacity: .06; }
+    .mart-page details { padding: 0 20px 16px; }
+    .mart-page summary { cursor: pointer; font-size: 12px; color: var(--text-secondary); }
+    @media (max-width: 900px) { .mart-tiles { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body>
+<div class="app-layout">
+  <div th:replace="~{fragments/sidebar :: sidebar}"></div>
+  <div class="main-content">
+    <div class="content-body mart-page">
+      <div id="toast-container" class="alert-container"></div>
+      <header class="page-header"><h1 class="page-title">재고 데이터마트</h1>
+        <select id="owner" class="form-control" style="width:200px" aria-label="화주" hidden></select></header>
+      <div id="mart"><p class="mart-note">불러오는 중...</p></div>
+    </div>
+  </div>
+</div>
+
+<script th:src="@{/js/app.js}"></script>
+<script>
+const COLOR = { inbound: '#2563EB', outbound: '#F47230' };
+const STATUS_BADGE = { '부족': 'badge-pending', '주의': 'badge-hold', '정상': 'badge-done' };
+const n = v => v == null ? '-' : Number(v).toLocaleString();
+
+function table(heads, rows, textCols) {
+  const cls = i => i < textCols ? '' : ' class="num"';
+  return `<table class="data-table"><thead><tr>${heads.map((h, i) => `<th${cls(i)}>${h}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${cls(i)}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+
+function card(title, help, body) {
+  return `<section class="card"><div class="card-header"><span class="card-title">${title}</span><span class="mart-help">${help}</span></div>
+    <div class="card-body">${body}</div></section>`;
+}
+
+// 날짜별 입고·출고 막대. 수량은 마우스를 올리거나 아래 표에서 확인한다.
+function chart(flow) {
+  const W = 920, H = 240, L = 48, B = 24, T = 10;
+  const peak = Math.max(1, ...flow.flatMap(f => [Number(f.inbound), Number(f.outbound)]));
+  const step = [50, 100, 200, 500, 1000, 2000, 5000].find(s => peak / s <= 5) || 10000;
+  const max = Math.ceil(peak / step) * step;
+  const k = (H - B - T) / max, slot = (W - L) / flow.length, bw = Math.min(12, (slot - 8) / 2);
+  let s = '';
+  for (let v = 0; v <= max; v += step) {
+    const y = H - B - v * k;
+    s += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--border)"/><text x="${L - 8}" y="${y + 4}" text-anchor="end">${n(v)}</text>`;
+  }
+  flow.forEach((f, i) => {
+    const x = L + i * slot + (slot - 2 * bw - 2) / 2;
+    ['inbound', 'outbound'].forEach((key, j) => {
+      const h = Number(f[key]) * k, r = Math.min(3, h), bx = x + j * (bw + 2);
+      if (h > 0) s += `<path fill="${COLOR[key]}" d="M${bx} ${H - B}V${H - B - h + r}q0 -${r} ${r} -${r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${H - B}z"/>`;
+    });
+    if ((flow.length - 1 - i) % 5 === 0) {
+      const [, m, d] = f.base_date.split('-');
+      s += `<text x="${L + (i + .5) * slot}" y="${H - 6}" text-anchor="middle">${+m}/${+d}</text>`;
+    }
+    s += `<rect class="mart-hit" x="${L + i * slot}" y="${T}" width="${slot}" height="${H - B - T}"><title>${f.base_date} 입고 ${n(f.inbound)} / 출고 ${n(f.outbound)}</title></rect>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="날짜별 입고와 출고 수량">${s}</svg>`;
+}
+
+function render(d) {
+  const el = document.getElementById('mart');
+  if (!d.baseDate || !d.stock.length) {
+    el.innerHTML = `<div class="card"><div class="empty-state"><div class="empty-state-text">아직 만들어진 데이터가 없습니다</div>
+      <div class="empty-state-sub">웹에서 입고하거나 출고하면 다음 날 새벽에 모아 여기에 보여줍니다.</div></div></div>`;
+    return;
+  }
+  const last = d.flow[d.flow.length - 1];
+  const low = d.stock.filter(s => s.status !== '정상').length;
+  const tiles = [
+    ['전체 재고', n(d.stock.reduce((a, s) => a + s.closing_qty, 0))],
+    ['부족·주의 상품', `${low} / ${d.stock.length}`],
+    ['마지막 날 출고', n(last.outbound)],
+    ['30일 재고 불일치', `${d.mismatches.length}건`],
+  ];
+  const legend = `<span class="mart-legend"><i style="background:${COLOR.inbound}"></i>입고<i style="background:${COLOR.outbound}"></i>출고</span>`;
+  el.innerHTML = `
+    <p class="mart-note">${d.baseDate} 마감 기준입니다. 매일 새벽 재고와 입출고 이력을 모아 자동으로 만듭니다. 오늘 입출고는 내일 보입니다.</p>
+    <div class="mart-tiles">${tiles.map(([a, b]) => `<div class="mart-tile"><span>${a}</span><b>${b}</b></div>`).join('')}</div>
+    ${card('먼저 확인할 상품', '안전재고보다 적으면 부족, 최근 7일 출고 속도로 3일을 못 버티면 주의', table(
+      ['상품', '화주', '상태', '현재 재고', '안전재고', '하루 평균 출고', '남은 일수'],
+      d.stock.map(s => [`${escHtml(s.name)} <span class="mart-help">${escHtml(s.sku)}</span>`, escHtml(s.owner_name), `<span class="badge ${STATUS_BADGE[s.status] || ''}">${escHtml(s.status)}</span>`,
+        n(s.closing_qty), n(s.safety_stock), n(s.avg_outbound), n(s.days_of_supply)]), 3))}
+    <section class="card"><div class="card-header"><span class="card-title">최근 30일 입고와 출고</span><span class="mart-help">${legend}</span></div>
+      <div class="card-body-padded mart-chart">${chart(d.flow)}</div>
+      <details><summary>날짜별 수량 표로 보기</summary>${table(['날짜', '입고', '출고'], d.flow.slice().reverse().map(f => [f.base_date, n(f.inbound), n(f.outbound)]), 1)}</details></section>
+    ${card('재고가 맞지 않은 상품', '이력으로 계산한 재고와 실제 재고를 비교한 결과', d.mismatches.length ? table(
+      ['날짜', '상품', '화주', '이력으로 계산한 재고', '실제 재고', '차이'],
+      d.mismatches.map(m => [m.base_date, escHtml(m.name), escHtml(m.owner_name), n(m.expected_qty), n(m.actual_qty), (m.diff_qty > 0 ? '+' : '') + n(m.diff_qty)]), 3)
+      : '<p class="mart-note" style="padding:16px 20px;margin:0">최근 30일 동안 불일치가 없습니다.</p>')}
+    ${card('실행 기록', '최근 7회', table(['기준일', '결과', '실행 시각'],
+      d.runs.map(r => [r.base_date, r.status === 'SUCCESS' ? '성공' : '실패', r.finished_at]), 2))}`;
+}
+
+const ownerEl = document.getElementById('owner');
+
+async function load() {
+  try {
+    const d = await apiFetch('GET', '/datamart' + (ownerEl.value ? `?accountId=${ownerEl.value}` : ''));
+    if (!d) return;
+    if (d.owners && ownerEl.hidden) {
+      ownerEl.innerHTML = '<option value="">전체 화주</option>'
+        + d.owners.map(o => `<option value="${o.account_id}">${escHtml(o.owner_name)}</option>`).join('');
+      ownerEl.hidden = false;
+    }
+    render(d);
+  } catch (e) {
+    document.getElementById('mart').innerHTML = '<p class="mart-note">불러오지 못했습니다. 잠시 후 새로고침해 주세요.</p>';
+    showToast(e.message, 'error');
+  }
+}
+ownerEl.addEventListener('change', load);
+load();
+</script>
+</body>
+</html>

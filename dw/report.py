@@ -1,9 +1,11 @@
-"""Data Mart 결과를 정적 페이지 1장으로 만든다. 사용법: python dw/report.py site/index.html"""
+"""가상 화주의 Data Mart 결과를 공개용 정적 페이지 1장으로 만든다. 웹에 등록된 다른 화주는 넣지 않는다.
+ 사용법: python dw/report.py site/index.html"""
 import html
 import sys
 from pathlib import Path
 
 from etl import connect
+from simulate import OWNER
 
 CSS = """
 .viz{color-scheme:light;--bg:#fff;--soft:#f5f5f3;--line:#e2e2de;--ink:#191919;--sub:#666;--in:#257de0;--out:#f47230}
@@ -61,13 +63,14 @@ def build(conn):
     q = lambda sql, *a: conn.execute(sql, a).fetchall()
     day = q("SELECT max(base_date) FROM dw.mart_stock_status")[0][0]
     stock = q("""SELECT p.name, p.category, m.closing_qty, m.safety_stock, m.avg_outbound, m.days_of_supply, m.status
-                 FROM dw.mart_stock_status m JOIN dw.dim_product p USING (product_id) WHERE m.base_date = %s
-                 ORDER BY array_position(ARRAY['부족','주의','정상'], m.status::text), m.days_of_supply""", day)
+                 FROM dw.mart_stock_status m JOIN dw.dim_product p USING (product_id) WHERE m.base_date = %s AND p.owner_code = %s
+                 ORDER BY array_position(ARRAY['부족','주의','정상'], m.status::text), m.days_of_supply""", day, OWNER)
     flow = q("""SELECT base_date, sum(inbound_qty)::int, sum(outbound_qty)::int FROM dw.fact_inventory_daily
-                WHERE base_date > %s::date - 30 GROUP BY 1 ORDER BY 1""", day)
+                JOIN dw.dim_product p USING (product_id)
+                WHERE base_date > %s::date - 30 AND p.owner_code = %s GROUP BY 1 ORDER BY 1""", day, OWNER)
     bad = q("""SELECT d.base_date, p.name, d.expected_qty, d.actual_qty, d.diff_qty FROM dw.dq_stock_mismatch d
-               JOIN dw.dim_product p USING (product_id) WHERE d.base_date > %s::date - 30 ORDER BY 1 DESC, 2""", day)
-    runs = q("""SELECT base_date, status, movements, mismatches, to_char(finished_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI')
+               JOIN dw.dim_product p USING (product_id) WHERE d.base_date > %s::date - 30 AND p.owner_code = %s ORDER BY 1 DESC, 2""", day, OWNER)
+    runs = q("""SELECT base_date, status, to_char(finished_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI')
                 FROM dw.etl_run ORDER BY run_id DESC LIMIT 7""")
     low = sum(s[6] != "정상" for s in stock)
     tiles = [("전체 재고", num(sum(s[2] for s in stock))), ("부족·주의 상품", f"{low} / {len(stock)}"),
@@ -83,7 +86,7 @@ def build(conn):
 {chart(flow)}<details><summary>날짜별 수량 표로 보기</summary>{table(["날짜", "입고", "출고"], [(d, num(i), num(o)) for d, i, o in reversed(flow)])}</details>
 <h2>재고가 맞지 않은 상품</h2><p class="sub">전날 재고에 입출고 이력을 더하고 뺀 값과 실제 재고를 비교했습니다. 이력 없이 재고만 바뀐 경우가 여기에 잡힙니다.</p>
 {table(["날짜", "상품", "이력으로 계산한 재고", "실제 재고", "차이"], [(d, n, num(e), num(a), f"{x:+,}") for d, n, e, a, x in bad], 2) if bad else "<p>최근 30일 동안 불일치가 없습니다.</p>"}
-<h2>실행 기록</h2>{table(["기준일", "결과", "입출고 이력", "불일치", "실행 시각"], [(d, "성공" if s == "SUCCESS" else "실패", num(m), num(b), t) for d, s, m, b, t in runs], 2)}
+<h2>실행 기록</h2>{table(["기준일", "결과", "실행 시각"], [(d, "성공" if s == "SUCCESS" else "실패", t) for d, s, t in runs], 2)}
 </main></body></html>"""
 
 
