@@ -31,3 +31,8 @@ build/
 
 ### VS Code ###
 .vscode/
+
+logs/
+site/
+__pycache__/
+.pytest_cache/
