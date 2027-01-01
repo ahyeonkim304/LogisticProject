@@ -400,6 +400,17 @@ with sync_playwright() as p:
     assert typed == "2027-01-01", typed
     assert "2027-01-01부터 2027-01-04까지" in one.pg.inner_text("#mart"), one.pg.inner_text("#mart")[:200]
 
+    # 스캐너 없이 목록에서 골라 입고하는 방법도 그대로 쓸 수 있다
+    before = stock("flow1", "FD-001")
+    one.go("/receiving")
+    one.open("+ 입고 등록")
+    one.pick("#p-product", "두부")
+    one.pick("#p-loc", "B-1")
+    one.pg.fill("#p-qty", "5")
+    one.save("5개를 입고했습니다")
+    one.pg.locator("#side-panel:not(.open)").wait_for(state="attached")
+    assert stock("flow1", "FD-001") == before + 5
+
     # 나머지 화면도 오류 없이 열리는지, 로그아웃과 비밀번호 변경이 되는지 확인한다
     for path in ["/", "/admin/accounts", "/locations", "/location-inventory", "/products", "/inventory", "/inventory/history", "/receiving", "/orders", "/inbound", "/outbound", "/pallets"]:
         admin.go(path)
