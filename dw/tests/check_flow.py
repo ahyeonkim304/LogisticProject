@@ -4,11 +4,13 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import openpyxl
+import zxingcpp
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
@@ -85,6 +87,21 @@ with sync_playwright() as p:
             if expected:
                 self.toast(expected)
 
+        def scan(self, sel, code, expected, ok=True):   # 스캐너처럼 글자를 빠르게 치고 Enter
+            self.pg.fill(sel, "")
+            self.pg.locator(sel).press_sequentially(code)
+            self.pg.press(sel, "Enter")
+            self.pg.locator(f"{sel}-msg.{'ok' if ok else 'bad'}", has_text=expected).wait_for()
+            assert self.pg.input_value(sel) == ""
+
+        def barcode(self, text, expected):   # 화면에 그린 바코드를 사진처럼 읽어 본다
+            self.press(text, "바코드")
+            self.pg.locator("#barcode-dialog svg").screenshot(path=OUT / "barcode.png")
+            read = [(b.format.name, b.text) for b in zxingcpp.read_barcodes(Image.open(OUT / "barcode.png"))]
+            assert read == [("Code128", expected)], (read, expected)
+            self.shot(f"바코드_{expected}")
+            self.pg.locator("#barcode-dialog").get_by_text("닫기").click()
+
         def shot(self, name):
             self.pg.wait_for_timeout(200)
             self.pg.screenshot(path=OUT / f"{name}.png", full_page=True)
@@ -142,7 +159,15 @@ with sync_playwright() as p:
         who.pg.fill("#p-safety", "30")
         who.save("상품이 등록되었습니다")
     one.press("두부", "수정")
+    one.pg.fill("#p-barcode", "fd-002")
+    one.save("다른 상품이 쓰는 바코드")
+    one.pg.fill("#p-barcode", "8801234567893")
     one.save("상품이 수정되었습니다")
+    one.press("두부", "수정")
+    assert one.pg.input_value("#p-barcode") == "8801234567893"
+    one.save("상품이 수정되었습니다")
+    one.barcode("두부", "8801234567893")
+    one.barcode("생면", "FD-002")
     assert any("FD-001 두부 신선 EA 30 0" in r for r in one.rows()), one.rows()   # 그대로 저장해도 정보가 남아야 한다
     admin.shot("03_상품")
 
@@ -172,11 +197,22 @@ with sync_playwright() as p:
     # 5. 상품 입고
     one.go("/receiving")
     one.open("+ 입고 등록")
-    one.pick("#p-product", "두부")
-    one.pick("#p-loc", "B-2")
+    one.scan("#p-scan", "B-2", "로케이션 B-2")
+    one.scan("#p-scan", "NOPE", "등록되지 않은 바코드", ok=False)
+    one.scan("#p-scan", "8801234567893", "두부 1개")
+    one.scan("#p-scan", "ㄹㅇ-001", "두부 2개")   # 한글 입력 상태
+    one.scan("#p-scan", "FD-002", "지금 상품을 먼저", ok=False)
+    assert one.pg.input_value("#p-qty") == "2"
     one.pg.fill("#p-qty", "20")
     one.pg.fill("#p-memo", "1차 입고")
+    one.shot("05_상품입고_스캔")
     one.save("20개를 입고했습니다")
+    one.scan("#p-scan", "FD-002", "생면 1개")   # 빈을 다시 찍지 않고 다음 상품으로 이어진다
+    assert "B-2" in one.pg.locator("#p-loc option:checked").inner_text()
+    one.pg.get_by_role("button", name="취소", exact=True).click()
+    admin.go("/receiving")
+    admin.open("+ 입고 등록")
+    admin.scan("#p-scan", "FD-001", "화주를 먼저", ok=False)
     assert any("FD-001 두부 B-2 20 1차 입고" in r for r in one.rows()), one.rows()
     now = datetime.now(ZoneInfo("Asia/Seoul"))
     assert any(r.startswith((now.strftime("%Y-%m-%d %H"), (now - timedelta(hours=1)).strftime("%Y-%m-%d %H"))) for r in one.rows()), "한국 시간으로 보여야 한다"
@@ -234,22 +270,40 @@ with sync_playwright() as p:
     one.press("정넷", "삭제", "삭제되었습니다")
     assert len(one.rows()) == 2, one.rows()
 
+    one.barcode("최셋", db("SELECT order_no FROM orders WHERE customer_name = '최셋'")[0][0])
+    one.go("/locations")
+    one.barcode("B-1 이름", "B-1")
+
     # 7. 주문 입고 처리
     no = {r[0]: r[1] for r in db("SELECT customer_name, order_no FROM orders WHERE customer_name IN ('김하나', '박둘', '최셋')")}
     two.go("/inbound")
     assert len(two.rows()) == 1 and "만두" in two.rows()[0], two.rows()   # 다른 화주의 주문은 보이지 않는다
     one.go("/inbound")
-    one.press("김하나", "스캔")
-    one.pg.fill("#f-barcode", "WRONG")
-    one.save("주문번호를 스캔해")
-    one.pg.fill("#f-barcode", no["김하나"])
+    one.scan("#order-scan", "ORD-99999999", "주문을 찾을 수 없습니다", ok=False)
+    one.scan("#order-scan", no["박둘"], "주문을 찾을 수 없습니다", ok=False)   # 다른 화주의 주문
+    one.pg.locator("#order-scan").press_sequentially(no["김하나"])
+    one.pg.press("#order-scan", "Enter")
+    one.pg.locator("#side-panel.open").wait_for()
+    one.idle()
+    one.scan("#f-scan", "WRONG", "이 주문에 없는 상품", ok=False)
+    for i in range(3):
+        one.scan("#f-scan", "fd-002", f"생면 {i + 1} / 3")
+    one.scan("#f-scan", "FD-002", "모두 찍었습니다", ok=False)
+    one.save("두부 수량이 주문과 다릅니다")
+    one.scan("#f-scan", "8801234567893", "두부 1 / 110")
+    one.pg.fill("[aria-label='두부 확인한 수량']", "109")
+    one.scan("#f-scan", "8801234567893", "모두 맞습니다")
+    kim = db("SELECT id FROM orders WHERE customer_name = '김하나'")[0][0]
+    assert one.api("POST", f"/inbound/{kim}/scan", {"counts": {}})[0] == 400, "서버도 수량을 확인해야 한다"
     one.pg.fill("#f-weight", "3.5")
     one.shot("07_주문입고")
     one.save("입고 완료했습니다")
     one.press("최셋", "스캔 없이 완료", "입고 완료했습니다")
     two.press("박둘", "스캔")
-    two.pg.fill("#f-barcode", "FD-001")
+    for i in range(20):
+        two.scan("#f-scan", "FD-001", "모두 맞습니다" if i == 19 else f"만두 {i + 1} / 20")
     two.save("입고 완료했습니다")
+    two.scan("#order-scan", no["박둘"], "입고 완료 상태라", ok=False)
     assert stock("flow1", "FD-001") == 120, "주문 입고는 재고를 바꾸지 않는다"
 
     # 8~9. 팔레트에 담고 출고 확정하면 재고가 자동으로 빠진다
@@ -324,6 +378,28 @@ with sync_playwright() as p:
     future = admin.api("GET", "/datamart?from=2099-01-01&to=2099-01-01")[1]
     assert future["from"] == future["to"] == str(yesterday), (future["from"], future["to"])
 
+    # 집계 전 날짜를 고르면 이유를 알려준다
+    today = str(now.date())
+    one.go("/datamart")
+    one.pg.fill("#from", today)
+    one.pg.dispatch_event("#from", "change")
+    one.pg.locator(".mart-wait", has_text=f"{today}은 아직 집계 전입니다").wait_for()
+    one.idle()
+    one.shot("13_데이터마트_집계전")
+    # 해가 바뀐 기간: 2027년 1월 4일까지 집계한 뒤, 연도를 한 글자씩 쳐서 조회한다
+    etl.main(today=max(now.date() + timedelta(days=1), date(2027, 1, 5)), argv=[])
+    r = one.api("GET", "/datamart?from=2026-12-20&to=2027-01-04")[1]
+    assert [f["base_date"] for f in r["flow"]][-5:] == ["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"], r["flow"]
+    one.go("/datamart")
+    one.pg.locator("#from").click(position={"x": 20, "y": 10})
+    one.pg.keyboard.type("01012027", delay=120)   # 시험용 브라우저는 월/일/연도 순서다
+    one.pg.wait_for_timeout(900)
+    one.idle()
+    one.shot("14_데이터마트_2027")
+    typed = one.pg.input_value("#from")
+    assert typed == "2027-01-01", typed
+    assert "2027-01-01부터 2027-01-04까지" in one.pg.inner_text("#mart"), one.pg.inner_text("#mart")[:200]
+
     # 나머지 화면도 오류 없이 열리는지, 로그아웃과 비밀번호 변경이 되는지 확인한다
     for path in ["/", "/admin/accounts", "/locations", "/location-inventory", "/products", "/inventory", "/inventory/history", "/receiving", "/orders", "/inbound", "/outbound", "/pallets"]:
         admin.go(path)
@@ -340,7 +416,7 @@ with sync_playwright() as p:
     two.pg.wait_for_url(BASE + "/login")
     User("flow2", PW + "2")
     one.pg.set_viewport_size({"width": 390, "height": 844})
-    for path in ["/orders", "/pallets", "/datamart"]:
+    for path in ["/orders", "/pallets", "/datamart", "/receiving", "/inbound"]:
         one.go(path)
         assert one.pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"{path} 휴대폰 화면이 옆으로 넘친다"
         one.shot("휴대폰" + path.replace("/", "_"))

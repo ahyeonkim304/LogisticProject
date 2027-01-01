@@ -46,8 +46,10 @@ function buttons(r) {
   if (['ORDER_CREATED', 'INBOUND_PENDING', 'INBOUND_COMPLETED'].includes(s)) b.push(btn('보류', `holdOrder(${r.id},'/orders')`));
   if (s.endsWith('_HOLD')) b.push(btn('재개', `act(${r.id},'${{ ORDER_HOLD: '/orders', INBOUND_HOLD: '/inbound', OUTBOUND_HOLD: '/outbound' }[s]}','resume','재개되었습니다.')`, 'primary'));
   if (['ORDER_CREATED', 'INBOUND_PENDING'].includes(s)) b.push(btn('삭제', `removeRow(${r.id})`, 'danger'));
-  return b.length ? `<div class="btn-row">${b.join('')}</div>` : '-';
+  b.push(btn('바코드', `openBarcode(${r.id})`));
+  return `<div class="btn-row">${b.join('')}</div>`;
 }
+function openBarcode(id) { const r = rows.find(x => x.id === id); showBarcode(r.orderNo, `${r.customerName || ''} · 총 ${totalQty(r)}개`); }
 function removeRow(id) {
   if (confirm('이 주문을 삭제할까요?')) run(() => apiFetch('DELETE', `/orders/${id}`), '삭제되었습니다.', () => load(currentPage));
 }

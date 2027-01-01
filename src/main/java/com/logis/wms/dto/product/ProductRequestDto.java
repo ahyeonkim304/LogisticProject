@@ -2,6 +2,7 @@ package com.logis.wms.dto.product;
 
 import javax.validation.constraints.Min;
 import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -16,6 +17,9 @@ public class ProductRequestDto {
 
     @NotBlank(message = "상품명은 필수입니다.")
     private String name;
+
+    @Size(max = 100, message = "바코드는 100자 이하로 입력해 주세요.")
+    private String barcode;
 
     private String category;
 

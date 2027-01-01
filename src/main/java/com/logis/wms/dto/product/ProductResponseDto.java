@@ -12,6 +12,7 @@ public class ProductResponseDto {
     private final String accountName;
     private final String sku;
     private final String name;
+    private final String barcode;
     private final String category;
     private final String unit;
     private final String description;
@@ -26,6 +27,7 @@ public class ProductResponseDto {
         this.accountName = p.getAccount() != null ? p.getAccount().getDisplayName() : null;
         this.sku = p.getSku();
         this.name = p.getName();
+        this.barcode = p.getBarcode();
         this.category = p.getCategory();
         this.unit = p.getUnit();
         this.description = p.getDescription();

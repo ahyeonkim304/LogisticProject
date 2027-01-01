@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 public class ProductService {
 
     private static final Long NO_ORDER = -1L;
+    private static final Long NEW_PRODUCT = -1L;
 
     private final ProductRepository productRepository;
     private final InventoryRepository inventoryRepository;
@@ -62,6 +63,8 @@ public class ProductService {
             throw new IllegalArgumentException(Boolean.TRUE.equals(p.getDeleted())
                     ? "삭제한 상품이 쓰던 SKU라 다시 쓸 수 없습니다: " + sku : "이미 등록된 SKU입니다: " + sku);
         });
+        if (productRepository.countSameCode(account.getId(), NEW_PRODUCT, sku) > 0)
+            throw new IllegalArgumentException("다른 상품의 바코드나 SKU와 같은 SKU입니다: " + sku);
         Product product = new Product();
         product.setSku(sku);
         product.setAccount(account);
@@ -103,6 +106,11 @@ public class ProductService {
     }
 
     private void apply(Product product, ProductRequestDto dto) {
+        String barcode = dto.getBarcode() == null || dto.getBarcode().isBlank() ? null : dto.getBarcode().trim();
+        if (barcode != null && product.getAccount() != null
+                && productRepository.countSameCode(product.getAccount().getId(), product.getId() != null ? product.getId() : NEW_PRODUCT, barcode) > 0)
+            throw new IllegalArgumentException("다른 상품이 쓰는 바코드입니다: " + barcode);
+        product.setBarcode(barcode);
         product.setName(dto.getName());
         product.setCategory(dto.getCategory());
         product.setUnit(dto.getUnit());

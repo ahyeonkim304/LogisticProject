@@ -16,7 +16,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     List<Product> findByDeletedFalse();
     Optional<Product> findBySkuAndDeletedFalse(String sku);
 
-    @Query("SELECT p FROM Product p WHERE p.deleted = false AND (p.sku LIKE %:kw% OR p.name LIKE %:kw%)")
+    // 스캔했을 때 두 상품이 나오지 않도록, 같은 화주 안에서 바코드나 SKU가 겹치는 다른 상품을 찾는다
+    @Query("SELECT COUNT(p) FROM Product p WHERE p.account.id = :accountId AND p.deleted = false AND p.id <> :selfId " +
+           "AND (UPPER(p.barcode) = UPPER(:code) OR UPPER(p.sku) = UPPER(:code))")
+    long countSameCode(@Param("accountId") Long accountId, @Param("selfId") Long selfId, @Param("code") String code);
+
+    @Query("SELECT p FROM Product p WHERE p.deleted = false AND (p.sku LIKE %:kw% OR p.name LIKE %:kw% OR p.barcode LIKE %:kw%)")
     Page<Product> searchByKeyword(@Param("kw") String keyword, Pageable pageable);
 
     Page<Product> findByAccount_IdAndDeletedFalse(Long accountId, Pageable pageable);
@@ -25,7 +30,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     Optional<Product> findBySkuAndAccount_IdAndDeletedFalse(String sku, Long accountId);
 
     @Query("SELECT p FROM Product p WHERE p.account.id = :accountId AND p.deleted = false " +
-           "AND (p.sku LIKE %:kw% OR p.name LIKE %:kw%)")
+           "AND (p.sku LIKE %:kw% OR p.name LIKE %:kw% OR p.barcode LIKE %:kw%)")
     Page<Product> searchByKeywordAndAccount(@Param("kw") String keyword,
                                             @Param("accountId") Long accountId,
                                             Pageable pageable);

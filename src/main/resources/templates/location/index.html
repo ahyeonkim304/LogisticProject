@@ -45,10 +45,11 @@ function render() {
   fillTable(rows, r => [
     { admin: orDash(r.accountName) }, `<code>${escHtml(r.code)}</code>`, orDash(r.name), escHtml(r.typeName), r.parentCode ? `<code>${escHtml(r.parentCode)}</code>` : '-',
     `<span class="badge ${r.active ? 'badge-done' : 'badge-muted'}">${r.active ? '활성' : '비활성'}</span>`,
-    `<div class="btn-row">${btn('수정', `openForm(${r.id})`)}${btn(r.active ? '비활성으로' : '활성으로', `toggle(${r.id})`)}${btn('삭제', `removeRow(${r.id})`, 'danger')}</div>`],
+    `<div class="btn-row">${r.type === 'BIN' ? btn('바코드', `openBarcode(${r.id})`) : ''}${btn('수정', `openForm(${r.id})`)}${btn(r.active ? '비활성으로' : '활성으로', `toggle(${r.id})`)}${btn('삭제', `removeRow(${r.id})`, 'danger')}</div>`],
     '로케이션이 없습니다.');
 }
 
+function openBarcode(id) { const r = all.find(x => x.id === id); showBarcode(r.code, r.name || '로케이션'); }
 function openForm(id) {
   editing = id ? all.find(r => r.id === id) : null;
   setVal('p-shipper', editing ? editing.accountId : shipperId()); $('p-shipper').disabled = !!editing;

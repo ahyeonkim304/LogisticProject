@@ -16,7 +16,7 @@
         <h1 class="page-title">상품 관리</h1>
         <div class="btn-row"><button class="btn btn-primary" onclick="openForm()">+ 상품 등록</button></div>
       </header>
-<div class="card"><div class="filter-bar"><select id="filter-shipper" data-shipper="filter" class="form-control admin-only" aria-label="화주" onchange="load(0)"></select><input id="filter-kw" class="form-control" placeholder="SKU 또는 상품명" onkeydown="if(event.key==='Enter')load(0)"><button class="btn btn-secondary btn-sm" onclick="load(0)">검색</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th class="admin-only">화주</th><th>SKU</th><th>상품명</th><th>카테고리</th><th>단위</th><th class="num">안전재고</th><th class="num">현재고</th><th>관리</th></tr></thead><tbody id="list-body"><tr><td colspan="8" class="empty-cell">불러오는 중...</td></tr></tbody></table></div><div id="pagination"></div></div>
+<div class="card"><div class="filter-bar"><select id="filter-shipper" data-shipper="filter" class="form-control admin-only" aria-label="화주" onchange="load(0)"></select><input id="filter-kw" class="form-control" placeholder="SKU, 상품명, 바코드" onkeydown="if(event.key==='Enter')load(0)"><button class="btn btn-secondary btn-sm" onclick="load(0)">검색</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th class="admin-only">화주</th><th>SKU</th><th>상품명</th><th>카테고리</th><th>단위</th><th class="num">안전재고</th><th class="num">현재고</th><th>관리</th></tr></thead><tbody id="list-body"><tr><td colspan="8" class="empty-cell">불러오는 중...</td></tr></tbody></table></div><div id="pagination"></div></div>
     </div>
   </div>
 </div>
@@ -24,7 +24,7 @@
 <div class="drawer-backdrop" id="drawer-backdrop" onclick="closeDrawer()"></div>
 <div class="drawer" id="side-panel">
   <div class="drawer-header"><h3 id="panel-title"></h3><button class="drawer-close" aria-label="닫기" onclick="closeDrawer()">✕</button></div>
-  <div class="drawer-body"><div class="form-group admin-only"><label class="form-label" for="p-shipper">화주 <span class="text-danger">*</span></label><select id="p-shipper" data-shipper="form" class="form-control"></select></div><div class="form-group" id="p-sku-group"><label class="form-label" for="p-sku">SKU <span class="text-danger">*</span></label><input id="p-sku" class="form-control" placeholder="예: FD-001" maxlength="100"><p class="form-help">등록한 뒤에는 바꿀 수 없습니다. 화주가 다르면 같은 SKU를 쓸 수 있습니다.</p></div><div class="form-group" id="p-name-group"><label class="form-label" for="p-name">상품명 <span class="text-danger">*</span></label><input id="p-name" class="form-control" maxlength="200"></div><div class="form-group" id="p-category-group"><label class="form-label" for="p-category">카테고리</label><input id="p-category" class="form-control" ></div><div class="form-group" id="p-unit-group"><label class="form-label" for="p-unit">단위</label><input id="p-unit" class="form-control" placeholder="예: EA, BOX"></div><div class="form-group" id="p-safety-group"><label class="form-label" for="p-safety">안전재고</label><input id="p-safety" class="form-control" type="number" min="0" value="0"><p class="form-help">현재고가 이보다 적으면 부족으로 표시합니다.</p></div><div class="form-group" id="p-desc-group"><label class="form-label" for="p-desc">설명</label><textarea id="p-desc" class="form-control" rows="3" maxlength="1000"></textarea></div></div>
+  <div class="drawer-body"><div class="form-group admin-only"><label class="form-label" for="p-shipper">화주 <span class="text-danger">*</span></label><select id="p-shipper" data-shipper="form" class="form-control"></select></div><div class="form-group" id="p-sku-group"><label class="form-label" for="p-sku">SKU <span class="text-danger">*</span></label><input id="p-sku" class="form-control" placeholder="예: FD-001" maxlength="100"><p class="form-help">등록한 뒤에는 바꿀 수 없습니다. 화주가 다르면 같은 SKU를 쓸 수 있습니다.</p></div><div class="form-group" id="p-name-group"><label class="form-label" for="p-name">상품명 <span class="text-danger">*</span></label><input id="p-name" class="form-control" maxlength="200"></div><div class="form-group" id="p-barcode-group"><label class="form-label" for="p-barcode">바코드</label><input id="p-barcode" class="form-control" placeholder="예: 8801234567893" maxlength="100" onkeydown="if(event.key==='Enter')event.preventDefault()"><p class="form-help">상품 포장의 바코드를 여기에 찍어 등록합니다. 비워 두면 SKU로 스캔합니다.</p></div><div class="form-group" id="p-category-group"><label class="form-label" for="p-category">카테고리</label><input id="p-category" class="form-control" ></div><div class="form-group" id="p-unit-group"><label class="form-label" for="p-unit">단위</label><input id="p-unit" class="form-control" placeholder="예: EA, BOX"></div><div class="form-group" id="p-safety-group"><label class="form-label" for="p-safety">안전재고</label><input id="p-safety" class="form-control" type="number" min="0" value="0"><p class="form-help">현재고가 이보다 적으면 부족으로 표시합니다.</p></div><div class="form-group" id="p-desc-group"><label class="form-label" for="p-desc">설명</label><textarea id="p-desc" class="form-control" rows="3" maxlength="1000"></textarea></div></div>
   <div class="drawer-footer"><button class="btn btn-secondary" onclick="closeDrawer()">취소</button><button class="btn btn-primary" id="panel-submit" onclick="submitPanel()">저장</button></div>
 </div>
 <script th:src="@{/js/app.js}"></script>
@@ -36,18 +36,19 @@ async function load(page = 0) {
   rows = data.content;
   fillTable(rows, r => [{ admin: orDash(r.accountName) }, `<code>${escHtml(r.sku)}</code>`, escHtml(r.name), orDash(r.category), orDash(r.unit), { num: r.safetyStock.toLocaleString() },
     { num: `<span class="${r.currentStock < r.safetyStock ? 'text-danger' : ''}">${r.currentStock.toLocaleString()}</span>` },
-    `<div class="btn-row">${btn('수정', `openForm(${r.id})`)}${btn('삭제', `removeRow(${r.id})`, 'danger')}</div>`], '등록된 상품이 없습니다.');
+    `<div class="btn-row">${btn('바코드', `openBarcode(${r.id})`)}${btn('수정', `openForm(${r.id})`)}${btn('삭제', `removeRow(${r.id})`, 'danger')}</div>`], '등록된 상품이 없습니다.');
 }
+function openBarcode(id) { const r = rows.find(x => x.id === id); showBarcode(r.barcode || r.sku, r.name); }
 function openForm(id) {
   editing = id ? rows.find(r => r.id === id) : null;
   setVal('p-shipper', editing ? editing.accountId : shipperId()); $('p-shipper').disabled = !!editing;
   setVal('p-sku', editing?.sku); $('p-sku').disabled = !!editing;
-  setVal('p-name', editing?.name); setVal('p-category', editing?.category); setVal('p-unit', editing?.unit);
+  setVal('p-name', editing?.name); setVal('p-barcode', editing?.barcode); setVal('p-category', editing?.category); setVal('p-unit', editing?.unit);
   setVal('p-safety', editing?.safetyStock ?? 0); setVal('p-desc', editing?.description);
   openDrawer(editing ? '상품 수정' : '상품 등록');
 }
 function submitPanel() {
-  const body = { accountId: val('p-shipper') || null, sku: val('p-sku'), name: val('p-name'), category: val('p-category'), unit: val('p-unit'), safetyStock: Number(val('p-safety') || 0), description: val('p-desc') };
+  const body = { accountId: val('p-shipper') || null, sku: val('p-sku'), name: val('p-name'), barcode: val('p-barcode'), category: val('p-category'), unit: val('p-unit'), safetyStock: Number(val('p-safety') || 0), description: val('p-desc') };
   if (!editing && !checkShipper()) return;
   if (!body.sku || !body.name) return showToast('SKU와 상품명을 입력해 주세요.', 'error');
   run(() => editing ? apiFetch('PUT', `/products/${editing.id}`, body) : apiFetch('POST', '/products', body),

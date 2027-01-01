@@ -54,7 +54,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q -r dw/requirements.txt playwright openpyxl && playwright install --with-deps chromium && sudo apt-get install -y -q fonts-noto-cjk
+      - run: pip install -q -r dw/requirements.txt playwright openpyxl zxing-cpp pillow && playwright install --with-deps chromium && sudo apt-get install -y -q fonts-noto-cjk
       - run: mvn -B -q -DskipTests package
       - name: 웹 실행
         run: |

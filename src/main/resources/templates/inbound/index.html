@@ -16,7 +16,7 @@
         <h1 class="page-title">주문 입고 처리</h1>
         <div class="btn-row"></div>
       </header>
-<p class="page-note">주문과 상품이 맞는지, 재고가 충분한지 확인하고 출고할 수 있는 상태로 넘깁니다. 재고 수량은 출고할 때 줄어듭니다.</p><div class="card"><div class="tab-bar"><button class="tab-btn active" onclick="setTab('pending', this)">입고 대기</button><button class="tab-btn" onclick="setTab('held', this)">보류</button><button class="tab-btn" onclick="setTab('completed', this)">입고 완료</button></div><div class="filter-bar"><select id="filter-shipper" data-shipper="filter" class="form-control admin-only" aria-label="화주" onchange="load(0)"></select><input id="filter-kw" class="form-control" placeholder="주문번호 또는 고객명" onkeydown="if(event.key==='Enter')load(0)"><button class="btn btn-secondary btn-sm" onclick="load(0)">검색</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>주문번호</th><th class="admin-only">화주</th><th>고객명</th><th>상품</th><th class="num">총 수량</th><th>상태</th><th>최근 변경</th><th>관리</th></tr></thead><tbody id="list-body"><tr><td colspan="8" class="empty-cell">불러오는 중...</td></tr></tbody></table></div><div id="pagination"></div></div>
+<p class="page-note">주문과 상품이 맞는지, 재고가 충분한지 확인하고 출고할 수 있는 상태로 넘깁니다. 재고 수량은 출고할 때 줄어듭니다.</p><div class="card scan-box"><label class="form-label" for="order-scan">주문번호 스캔</label><input id="order-scan" class="form-control" autocomplete="off" autofocus placeholder="주문번호 바코드를 찍으면 바로 열립니다"><div id="order-scan-msg" class="scan-msg" role="status"></div></div><div class="card"><div class="tab-bar"><button class="tab-btn active" onclick="setTab('pending', this)">입고 대기</button><button class="tab-btn" onclick="setTab('held', this)">보류</button><button class="tab-btn" onclick="setTab('completed', this)">입고 완료</button></div><div class="filter-bar"><select id="filter-shipper" data-shipper="filter" class="form-control admin-only" aria-label="화주" onchange="load(0)"></select><input id="filter-kw" class="form-control" placeholder="주문번호 또는 고객명" onkeydown="if(event.key==='Enter')load(0)"><button class="btn btn-secondary btn-sm" onclick="load(0)">검색</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>주문번호</th><th class="admin-only">화주</th><th>고객명</th><th>상품</th><th class="num">총 수량</th><th>상태</th><th>최근 변경</th><th>관리</th></tr></thead><tbody id="list-body"><tr><td colspan="8" class="empty-cell">불러오는 중...</td></tr></tbody></table></div><div id="pagination"></div></div>
     </div>
   </div>
 </div>
@@ -24,7 +24,7 @@
 <div class="drawer-backdrop" id="drawer-backdrop" onclick="closeDrawer()"></div>
 <div class="drawer" id="side-panel">
   <div class="drawer-header"><h3 id="panel-title"></h3><button class="drawer-close" aria-label="닫기" onclick="closeDrawer()">✕</button></div>
-  <div class="drawer-body"><div id="scan-order" class="scan-order"></div><div class="form-group" id="f-barcode-group"><label class="form-label" for="f-barcode">바코드 <span class="text-danger">*</span></label><input id="f-barcode" class="form-control" placeholder="주문번호 또는 SKU" onkeydown="if(event.key==='Enter')submitPanel()"><p class="form-help">상품이 여러 개인 주문은 주문번호를 스캔합니다.</p></div><div class="grid-3"><div class="form-group" id="f-width-group"><label class="form-label" for="f-width">가로(cm)</label><input id="f-width" class="form-control" type="number" min="0" step="0.1"></div><div class="form-group" id="f-depth-group"><label class="form-label" for="f-depth">세로(cm)</label><input id="f-depth" class="form-control" type="number" min="0" step="0.1"></div><div class="form-group" id="f-height-group"><label class="form-label" for="f-height">높이(cm)</label><input id="f-height" class="form-control" type="number" min="0" step="0.1"></div></div><div class="form-group" id="f-weight-group"><label class="form-label" for="f-weight">무게(kg)</label><input id="f-weight" class="form-control" type="number" min="0" step="0.01"></div><div class="form-group" id="f-pallet-group"><label class="form-label" for="f-pallet">팔레트</label><select id="f-pallet" class="form-control" ></select><p class="form-help">고르면 입고 완료와 함께 팔레트에 담깁니다.</p></div></div>
+  <div class="drawer-body"><div id="scan-order" class="scan-order"></div><div class="scan-box"><label class="form-label" for="f-scan">상품 바코드 스캔</label><input id="f-scan" class="form-control" autocomplete="off" placeholder="상품 바코드 또는 SKU"><div id="f-scan-msg" class="scan-msg" role="status"></div><div id="scan-items"></div><p class="form-help">찍을 때마다 1개씩 늘어납니다. 수량이 많으면 한 번 찍고 세어 본 수량을 직접 적어도 됩니다.</p></div><div class="grid-3"><div class="form-group" id="f-width-group"><label class="form-label" for="f-width">가로(cm)</label><input id="f-width" class="form-control" type="number" min="0" step="0.1"></div><div class="form-group" id="f-depth-group"><label class="form-label" for="f-depth">세로(cm)</label><input id="f-depth" class="form-control" type="number" min="0" step="0.1"></div><div class="form-group" id="f-height-group"><label class="form-label" for="f-height">높이(cm)</label><input id="f-height" class="form-control" type="number" min="0" step="0.1"></div></div><div class="form-group" id="f-weight-group"><label class="form-label" for="f-weight">무게(kg)</label><input id="f-weight" class="form-control" type="number" min="0" step="0.01"></div><div class="form-group" id="f-pallet-group"><label class="form-label" for="f-pallet">팔레트</label><select id="f-pallet" class="form-control" ></select><p class="form-help">고르면 입고 완료와 함께 팔레트에 담깁니다.</p></div></div>
   <div class="drawer-footer"><button class="btn btn-secondary" onclick="closeDrawer()">취소</button><button class="btn btn-primary" id="panel-submit" onclick="submitPanel()">입고 완료</button></div>
 </div>
 <script th:src="@{/js/app.js}"></script>
@@ -43,21 +43,49 @@ async function load(page = 0) {
 function complete(id) {
   if (confirm('스캔하지 않고 입고 완료로 바꿀까요?')) act(id, '/inbound', 'complete', '입고 완료했습니다.');
 }
-async function openScan(id) {
-  order = rows.find(r => r.id === id);
-  $('scan-order').innerHTML = `<code>${escHtml(order.orderNo)}</code> ${escHtml(order.customerName)}<ul>${order.items.map(i => `<li>${escHtml(i.productSku)} · ${escHtml(i.productName)} <b>${i.quantity}개</b></li>`).join('')}</ul>`;
-  ['barcode', 'width', 'depth', 'height', 'weight'].forEach(f => setVal('f-' + f, ''));
-  const pallets = await apiFetch('GET', `/pallets?size=100&accountId=${order.accountId ?? ''}`).catch(showError);
-  fillSelect('f-pallet', pallets?.content || [], p => p.id, p => `${p.palletCode}${p.name ? ' · ' + p.name : ''}`, '나중에 담기');
+let counts = {};
+function openScan(id) { return openOrder(rows.find(r => r.id === id)); }
+async function openOrder(o) {
+  order = o; counts = Object.fromEntries(o.items.map(i => [i.productId, 0]));
+  $('scan-order').innerHTML = `<code>${escHtml(o.orderNo)}</code> ${escHtml(o.customerName)}`;
+  ['scan', 'width', 'depth', 'height', 'weight'].forEach(f => setVal('f-' + f, ''));
+  scanMessage('f-scan', '', true);
+  renderCounts();
   openDrawer('입고 스캔', '입고 완료');
-  $('f-barcode').focus();
+  $('f-scan').focus();
+  const pallets = await apiFetch('GET', `/pallets?size=100&accountId=${o.accountId ?? ''}`).catch(showError);
+  fillSelect('f-pallet', pallets?.content || [], p => p.id, p => `${p.palletCode}${p.name ? ' · ' + p.name : ''}`, '나중에 담기');
+}
+const wrong = () => order.items.filter(i => counts[i.productId] !== i.quantity);
+function renderCounts() {
+  $('scan-items').innerHTML = order.items.map(i => `<div class="scan-item ${counts[i.productId] === i.quantity ? 'done' : ''}"><div><b>${escHtml(i.productName)}</b><div class="form-help">${escHtml(i.productBarcode || i.productSku)}</div></div>
+    <input class="form-control" type="number" min="0" aria-label="${escHtml(i.productName)} 확인한 수량" value="${counts[i.productId]}" ${counts[i.productId] ? '' : 'disabled'} onchange="counts[${i.productId}] = parseInt(this.value, 10) || 0; renderCounts()"><span>/ ${i.quantity.toLocaleString()}개</span></div>`).join('');
+}
+function scanItem(code) {
+  const i = order.items.find(x => sameCode(x.productBarcode, code) || sameCode(x.productSku, code));
+  if (!i) throw new Error(`이 주문에 없는 상품입니다: ${code}`);
+  if (counts[i.productId] >= i.quantity) throw new Error(`${i.productName}은(는) 주문 수량을 모두 찍었습니다.`);
+  counts[i.productId]++; renderCounts();
+  return wrong().length ? `${i.productName} ${counts[i.productId]} / ${i.quantity}` : '모두 맞습니다. 입고 완료를 눌러 주세요.';
+}
+async function scanOrder(code) {
+  const no = toEnglishKeys(code).toUpperCase();
+  const found = (await apiFetch('GET', `/orders?size=20&keyword=${encodeURIComponent(no)}`))?.content.find(o => o.orderNo === no);
+  if (!found) throw new Error(`주문을 찾을 수 없습니다: ${no}`);
+  if (found.status !== 'INBOUND_PENDING') throw new Error(`${no}은(는) ${STATUS_LABELS[found.status]} 상태라 입고할 수 없습니다.`);
+  openOrder(found);
+  return `${no} 주문을 열었습니다.`;
 }
 function submitPanel() {
   const n = id => parseFloat(val(id)) || null;
-  const body = { barcode: val('f-barcode'), width: n('f-width'), depth: n('f-depth'), height: n('f-height'), weight: n('f-weight'), palletId: val('f-pallet') || null };
-  if (!body.barcode) return showToast('바코드를 스캔하거나 입력해 주세요.', 'error');
-  run(() => apiFetch('POST', `/inbound/${order.id}/scan`, body), body.palletId ? '입고 완료하고 팔레트에 담았습니다.' : '입고 완료했습니다.', () => { closeDrawer(); load(currentPage); });
+  const left = wrong()[0];
+  if (left) return showToast(`${left.productName} 수량이 주문과 다릅니다. (확인 ${counts[left.productId]}개, 주문 ${left.quantity}개)`, 'error');
+  const body = { counts, width: n('f-width'), depth: n('f-depth'), height: n('f-height'), weight: n('f-weight'), palletId: val('f-pallet') || null };
+  run(() => apiFetch('POST', `/inbound/${order.id}/scan`, body), body.palletId ? '입고 완료하고 팔레트에 담았습니다.' : '입고 완료했습니다.',
+    () => { closeDrawer(); load(currentPage); scanMessage('order-scan', '', true); $('order-scan').focus(); });
 }
+onScan('order-scan', scanOrder);
+onScan('f-scan', scanItem);
 setupShippers().then(() => load());
 </script>
 </body>

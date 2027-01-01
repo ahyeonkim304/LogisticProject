@@ -29,6 +29,9 @@ public class Product {
 
     private String name;
 
+    @Column(length = 100)
+    private String barcode;   // 포장에 인쇄된 번호. 없으면 SKU로 스캔한다
+
     private String category;
 
     private String unit;

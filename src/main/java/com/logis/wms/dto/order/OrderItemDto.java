@@ -17,6 +17,7 @@ public class OrderItemDto {
 
     private String productSku;
     private String productName;
+    private String productBarcode;
 
     @NotNull(message = "수량은 필수입니다.")
     @Min(value = 1, message = "수량은 1 이상이어야 합니다.")
@@ -27,6 +28,7 @@ public class OrderItemDto {
         dto.productId = item.getProduct().getId();
         dto.productSku = item.getProduct().getSku();
         dto.productName = item.getProduct().getName();
+        dto.productBarcode = item.getProduct().getBarcode();
         dto.quantity = item.getQuantity();
         return dto;
     }

@@ -195,7 +195,7 @@ async function loadStockOptions() {
 }
 function fillBins(filter, label) {
   const bins = stock.bins.filter(filter);
-  fillSelect('p-loc', bins, b => b.id, label, !val('p-product') ? '상품을 먼저 선택하세요' : bins.length ? '로케이션을 선택하세요' : '선택할 수 있는 빈이 없습니다');
+  fillSelect('p-loc', bins, b => b.id, label, bins.length ? '로케이션을 선택하세요' : !val('p-product') ? '상품을 먼저 선택하세요' : '선택할 수 있는 빈이 없습니다');
 }
 
 /* 주문 */
@@ -211,4 +211,67 @@ function holdOrder(id, base) {
   if (reason === null) return;
   if (!reason.trim()) return showToast('보류 사유를 입력해 주세요.', 'error');
   run(() => apiFetch('POST', `${base}/${id}/hold`, { reason: reason.trim() }), '보류 처리되었습니다.', () => load(currentPage));
+}
+
+/* 바코드 스캔: 스캐너는 글자를 빠르게 입력하고 Enter를 누르는 키보드처럼 동작한다 */
+// 한글 입력 상태로 찍으면 FD-001이 ㄹㅇ-001로 들어온다. 누른 자판의 영문으로 되돌린다.
+const JAMO_KEYS = Object.fromEntries([...'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎㅏㅐㅑㅒㅓㅔㅕㅖㅗㅛㅜㅠㅡㅣ'].map((c, i) => [c, 'rRseEfaqQtTdwWczxvgkoiOjpuPhynbml'[i]])
+  .concat([['ㄳ', 'rt'], ['ㄵ', 'sw'], ['ㄶ', 'sg'], ['ㄺ', 'fr'], ['ㄻ', 'fa'], ['ㄼ', 'fq'], ['ㄽ', 'ft'], ['ㄾ', 'fx'], ['ㄿ', 'fv'], ['ㅀ', 'fg'], ['ㅄ', 'qt'], ['ㅘ', 'hk'], ['ㅙ', 'ho'], ['ㅚ', 'hl'], ['ㅝ', 'nj'], ['ㅞ', 'np'], ['ㅟ', 'nl'], ['ㅢ', 'ml']]));
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ', JONG = ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ';
+function toEnglishKeys(text) {
+  return [...text].map(c => {
+    const n = c.charCodeAt(0) - 0xAC00;
+    const parts = n >= 0 && n < 11172 ? [CHO[Math.floor(n / 588)], JUNG[Math.floor(n % 588 / 28)], JONG[n % 28].trim()] : [c];
+    return parts.map(p => JAMO_KEYS[p] ?? p).join('');
+  }).join('');
+}
+const sameCode = (a, b) => !!a && (a.toUpperCase() === b.toUpperCase() || a.toUpperCase() === toEnglishKeys(b).toUpperCase());
+
+// 처리한 결과 글을 돌려주면 입력칸 아래에 보여주고, 오류를 던지면 빨간색으로 보여준다
+function onScan(id, handle) {
+  const input = $(id);
+  const read = async () => {
+    const code = input.value.trim();
+    input.value = '';
+    if (!code) return;
+    try { scanMessage(id, await handle(code), true); } catch (e) { scanMessage(id, e.message, false); }
+  };
+  input.addEventListener('keydown', e => {
+    if (![e.key, e.code].some(k => k === 'Enter' || k === 'NumpadEnter')) return;
+    e.preventDefault();
+    e.isComposing ? setTimeout(read) : read();   // 한글 조합이 끝난 뒤에 읽는다
+  });
+}
+function scanMessage(id, text, ok) {
+  const el = $(id + '-msg');
+  el.textContent = text || ''; el.className = `scan-msg ${ok ? 'ok' : 'bad'}`;
+  if (text) beep(ok);
+}
+let audio = null;
+function beep(ok) {   // 화면을 보지 않아도 알 수 있게 성공은 짧고 높게, 오류는 길고 낮게 울린다
+  try {
+    audio ??= new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = ok ? 1200 : 220; g.gain.value = .08;
+    o.connect(g).connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + (ok ? .08 : .35));
+  } catch { /* 소리를 낼 수 없는 환경 */ }
+}
+
+/* 바코드 만들기 (Code 128 B). 숫자는 검은 막대와 흰 칸의 너비를 번갈아 적은 표준 표다 */
+const CODE128 = '212222222122222221121223121322131222122213122312132212221213221312231212112232122132122231113222123122123221223211221132221231213212223112312131311222321122321221312212322112322211212123212321232121111323131123131321112313132113132311211313231113231311112133112331132131113123113321133121313121211331231131213113213311213131311123311321331121312113312311332111314111221411431111111224111422121124121421141122141221112214112412122114122411142112142211241211221114413111241112134111111242121142121241114212124112124211411212421112421211212141214121412121111143111341131141114113114311411113411311113141114131311141411131211412211214211232'.match(/.{6}/g);
+function barcodeSvg(code) {
+  const values = [104, ...[...code].map(c => c.charCodeAt(0) - 32)];
+  const widths = [...values, values.reduce((a, v, i) => a + v * Math.max(i, 1), 0) % 103].map(v => CODE128[v]).join('') + '2331112';
+  let x = 10, bars = '';
+  [...widths].forEach((w, i) => { if (i % 2 === 0) bars += `<rect x="${x}" width="${w}" height="50"/>`; x += +w; });
+  return `<svg viewBox="0 0 ${x + 10} 50" width="${(x + 10) * 2}" role="img" aria-label="${escHtml(code)} 바코드" shape-rendering="crispEdges">${bars}</svg>`;
+}
+function showBarcode(code, title) {
+  if (!/^[ -~]+$/.test(code)) return showToast('한글이 들어간 코드는 바코드로 만들 수 없습니다. 상품이라면 바코드 번호를 따로 등록해 주세요.', 'error');
+  let d = $('barcode-dialog');
+  if (!d) { d = document.createElement('dialog'); d.id = 'barcode-dialog'; document.body.appendChild(d); }
+  d.innerHTML = `<div class="barcode-label"><div>${escHtml(title)}</div>${barcodeSvg(code)}<b>${escHtml(code)}</b></div>
+    <div class="btn-row"><button class="btn btn-secondary" onclick="$('barcode-dialog').close()">닫기</button><button class="btn btn-primary" onclick="print()">인쇄</button></div>`;
+  d.showModal();
 }

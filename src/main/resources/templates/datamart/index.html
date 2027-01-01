@@ -7,6 +7,7 @@
   <link rel="stylesheet" th:href="@{/css/style.css}">
   <style>
     .mart-note { font-size: 13px; color: var(--text-secondary); margin-bottom: 16px; line-height: 1.6; }
+    .mart-wait { padding: 12px 16px; margin-bottom: 14px; border-radius: 8px; background: #FEF3C7; color: #92400E; font-size: 13px; }
     .mart-tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-bottom: 16px; }
     .mart-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
     .mart-tile span { font-size: 12px; color: var(--text-secondary); }
@@ -37,9 +38,9 @@
       <div class="card"><div class="filter-bar">
         <select id="owner" class="form-control" aria-label="화주" onchange="load()" hidden></select>
         <select id="mode" class="form-control" aria-label="조회 방식" onchange="changeMode()"><option value="range">기간별</option><option value="day">일별</option></select>
-        <span id="range-box" class="btn-row"><input id="from" class="form-control" type="date" aria-label="시작일" onchange="load()"><span>~</span><input id="to" class="form-control" type="date" aria-label="종료일" onchange="load()">
+        <span id="range-box" class="btn-row"><input id="from" class="form-control" type="date" aria-label="시작일" onchange="changeDate(this)"><span>~</span><input id="to" class="form-control" type="date" aria-label="종료일" onchange="changeDate(this)">
           <button class="btn btn-sm btn-secondary" onclick="recent(7)">최근 7일</button><button class="btn btn-sm btn-secondary" onclick="recent(30)">최근 30일</button></span>
-        <span id="day-box" class="btn-row" hidden><button class="btn btn-sm btn-secondary" aria-label="이전 날" onclick="moveDay(-1)">◀</button><input id="day" class="form-control" type="date" aria-label="날짜" onchange="load()"><button class="btn btn-sm btn-secondary" aria-label="다음 날" onclick="moveDay(1)">▶</button></span>
+        <span id="day-box" class="btn-row" hidden><button class="btn btn-sm btn-secondary" aria-label="이전 날" onclick="moveDay(-1)">◀</button><input id="day" class="form-control" type="date" aria-label="날짜" onchange="changeDate(this)"><button class="btn btn-sm btn-secondary" aria-label="다음 날" onclick="moveDay(1)">▶</button></span>
       </div></div>
       <div id="mart"><p class="mart-note">불러오는 중...</p></div>
     </div>
@@ -136,20 +137,34 @@ function params() {
   if (to) p.set('to', to);
   return p;
 }
+// 키보드로 치는 중에는 0002년, 0020년처럼 들어온다. 입력이 멈춘 뒤에 조회한다.
+let typing = null;
+function changeDate(el) { clearTimeout(typing); typing = setTimeout(() => applyDate(el), 700); }
+function applyDate(el) {
+  if (!el.value || el.value < '2000' || el.value > '2100') return;
+  if (el.id === 'from' && val('to') < el.value) setVal('to', el.value);
+  if (el.id === 'to' && val('from') > el.value) setVal('from', el.value);
+  load();
+}
+const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+let request = 0;
 async function load() {
+  const mine = ++request, asked = dayMode() ? val('day') : val('to');
   try {
     const d = await apiFetch('GET', '/datamart?' + params());
-    if (!d) return;
+    if (!d || mine !== request) return;   // 날짜를 빠르게 바꾸면 마지막 요청만 보여준다
     data = d;
     if (d.owners && $('owner').hidden) {
       $('owner').innerHTML = options(d.owners, o => o.account_id, o => o.owner_name, '전체 화주');
       $('owner').hidden = false;
     }
     if (d.baseDate) {
-      ['from', 'to', 'day'].forEach(id => { $(id).min = d.firstDate; $(id).max = d.lastDate; });
+      ['from', 'to', 'day'].forEach(id => { $(id).min = d.firstDate; $(id).max = today() > d.lastDate ? today() : d.lastDate; });
       if (dayMode()) setVal('day', d.to); else { setVal('from', d.from); setVal('to', d.to); }
     }
     render(d);
+    if (d.baseDate && asked > d.lastDate) $('mart').insertAdjacentHTML('afterbegin',
+      `<p class="mart-wait" role="status"><b>${asked}은 아직 집계 전입니다.</b> 하루가 끝난 뒤 다음 날 새벽 5시 17분쯤 자동으로 만들어집니다. 지금은 ${d.lastDate}까지의 결과를 보여줍니다.</p>`);
   } catch (e) { showError(e); }
 }
 function changeMode() {
@@ -160,7 +175,8 @@ function changeMode() {
 function recent(days) { if (data?.baseDate) { setVal('to', data.lastDate); setVal('from', addDays(data.lastDate, 1 - days)); load(); } }
 function moveDay(step) {
   const next = addDays(val('day'), step);
-  if (next < data.firstDate || next > data.lastDate) return showToast('조회할 수 있는 마지막 날짜입니다.', 'error');
+  if (next < data.firstDate) return showToast('조회할 수 있는 첫 날짜입니다.', 'error');
+  if (next > data.lastDate) return showToast(`${next}은 아직 집계 전입니다. 다음 날 새벽에 만들어집니다.`, 'error');
   setVal('day', next); load();
 }
 function openDay(date) { setVal('mode', 'day'); setVal('day', date); changeMode(); scrollTo(0, 0); }
