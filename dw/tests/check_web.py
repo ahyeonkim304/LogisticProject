@@ -43,7 +43,7 @@ with etl.connect() as c:   # 웹과 같은 모양의 입고 이력을 어제 날
 subprocess.run([sys.executable, str(Path(etl.__file__))], check=True)
 
 everyone, mine = json.loads(admin("/api/datamart")), json.loads(shipper("/api/datamart?accountId=1"))
-assert everyone["baseDate"] == str(day) and len(everyone["owners"]) == 3
+assert everyone["baseDate"] == str(day) and len(everyone["owners"]) == 5
 assert len(everyone["stock"]) == 15 and len(everyone["flow"]) == 30
 assert len(mine["stock"]) == 3 and "owners" not in mine, "일반 계정은 자기 상품만 봐야 한다"
 assert mine["flow"][-1]["inbound"] == 7

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
-from simulate import REF, simulate_day
+from simulate import REF, ensure_master, simulate_day
 
 SQL = Path(__file__).parent / "sql"
 FIRST_RUN_DAYS = 30
@@ -84,6 +84,7 @@ def main(today=None, argv=None):
         conn.autocommit = True
         with conn.transaction():
             run_sql(conn.cursor(), "01_schema.sql")
+            ensure_master(conn.cursor(), yesterday)
             run_sql(conn.cursor(), "02_products.sql")
         if args.rebuild:
             days = [r[0] for r in conn.execute("SELECT DISTINCT base_date FROM dw.stg_inventory ORDER BY 1")]

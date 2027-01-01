@@ -117,7 +117,9 @@ def test_public_page_shows_chosen_date(db, tmp_path):
     first, last = TODAY - timedelta(days=30), TODAY - timedelta(days=1)
     chosen = TODAY - timedelta(days=5)
     total = db.execute("SELECT sum(closing_qty) FROM dw.fact_inventory_daily JOIN dw.dim_product p USING (product_id) "
-                       "WHERE base_date = %s AND p.owner_code = 'dw_demo'", (chosen,)).fetchone()[0]
+                       "WHERE base_date = %s AND p.owner_code LIKE 'dw_demo%%'", (chosen,)).fetchone()[0]
+    frozen = db.execute("SELECT sum(closing_qty) FROM dw.fact_inventory_daily JOIN dw.dim_product p USING (product_id) "
+                        "WHERE base_date = %s AND p.owner_code = 'dw_demo_frozen'", (chosen,)).fetchone()[0]
     page = tmp_path / "index.html"
     page.write_text(report.build(db), encoding="utf-8")
     with sync_playwright() as p:
@@ -132,6 +134,30 @@ def test_public_page_shows_chosen_date(db, tmp_path):
         pg.wait_for_function(f"document.title.endsWith('{chosen}')")
         assert f"{total:,}" in pg.locator(".tile").first.inner_text()
         assert pg.locator("#result table").first.locator("tbody tr").count() == 10
+        assert pg.locator("#owner option").all_inner_texts() == ["전체 화주", "가상 냉장식품", "가상 냉동식품", "가상 상온식품"]
+        pg.select_option("#owner", label="가상 냉동식품")
+        assert f"{frozen:,}" in pg.locator(".tile").first.inner_text() and pg.title().endswith(f"가상 냉동식품_{chosen}")
+        assert pg.locator("#result table").first.locator("tbody tr").count() == 3 and "두부" not in pg.inner_text("#result")
+        pg.reload()
+        assert pg.input_value("#owner") == "1" and pg.input_value("#date") == str(chosen), "주소로 같은 화면을 다시 열 수 있어야 한다"
         pg.goto(page.as_uri() + "#2000-01-01")
         pg.wait_for_function(f"document.title.endsWith('{first}')")
         assert pg.is_disabled("#prev") and not errors
+
+
+def test_one_virtual_owner_is_split_without_losing_history(db):
+    """화주가 하나였던 운영 DB도 상품 소속만 바뀌고 수량과 지난 결과는 그대로다."""
+    etl.main(TODAY, [])
+    db.execute("UPDATE product SET account_id = (SELECT id FROM account WHERE username = 'dw_demo') WHERE sku LIKE 'DW-%'")
+    old = "(SELECT l.id FROM location l JOIN account a ON a.id = l.account_id WHERE a.username = 'dw_demo')"
+    for t in ("inventory", "inventory_log"):
+        db.execute(f"UPDATE {t} SET location_id = {old} WHERE product_id IN (SELECT id FROM product WHERE sku LIKE 'DW-%')")
+    db.execute("DELETE FROM location WHERE account_id IN (SELECT id FROM account WHERE username IN ('dw_demo_frozen', 'dw_demo_dry'))")
+    db.execute("DELETE FROM account WHERE username IN ('dw_demo_frozen', 'dw_demo_dry')")
+    db.execute("UPDATE account SET company_name = '가상 화주' WHERE username = 'dw_demo'")
+    quantity = "SELECT product_id, sum(quantity) FROM inventory GROUP BY 1 ORDER BY 1"
+    before, stock = marts(db), db.execute(quantity).fetchall()
+    etl.main(TODAY, [])
+    assert marts(db) == before and db.execute(quantity).fetchall() == stock
+    assert dict(db.execute("SELECT owner_name, count(*) FROM dw.dim_product WHERE sku LIKE 'DW-%' GROUP BY 1").fetchall()) == {"가상 냉장식품": 4, "가상 냉동식품": 3, "가상 상온식품": 3}
+    assert db.execute("SELECT count(*) FROM inventory i JOIN product p ON p.id = i.product_id JOIN location l ON l.id = i.location_id WHERE l.account_id <> p.account_id").fetchone()[0] == 0

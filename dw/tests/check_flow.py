@@ -127,7 +127,7 @@ with sync_playwright() as p:
         admin.pg.fill("#p-password", PW)
         admin.save("계정이 등록되었습니다")
     admin.shot("01_계정")
-    assert db("SELECT count(*) FROM account WHERE password NOT LIKE '$2%%' AND username <> 'dw_demo'")[0][0] == 0, "모든 비밀번호가 암호화되어야 한다"
+    assert db("SELECT count(*) FROM account WHERE password NOT LIKE '$2%%' AND username NOT LIKE 'dw_demo%%'")[0][0] == 0, "모든 비밀번호가 암호화되어야 한다"
     one, two = User("flow1", PW), User("flow2", PW)
 
     # 2. 로케이션 등록: 1번 화주는 직접, 2번 화주는 관리자가
